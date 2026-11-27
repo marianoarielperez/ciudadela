@@ -75,4 +75,4 @@ Ninguno se tocó. Cada uno tiene su detalle, con archivo y línea, en el mapa qu
 - `MinutePicker` abre en "acta existente" con la más reciente en `convocar` y en el lote de bajas (mapas 4 y 8).
 - Las portadas de noticias y los DNIs se guardan sin pasar por sharp, con su EXIF (mapas 1 y 3; lo de los DNIs ya está en `docs/08`).
 
-**Docs que quedaron viejos.** `CLAUDE.md` ("Prioridad actual" da por sin mergear la exención, la fase 4D y la llave de colaborador, que están en `main`), `README.md`, `docs/03`, `docs/04`, `docs/05` §2 y §7, `docs/06` §2 y §4, `docs/07` y `docs/08`. El detalle está en el mapa 10 y en la última sección de cada mapa.
+**Docs que quedaron viejos.** `README.md`, `docs/03`, `docs/04`, `docs/05` §2 y §7, `docs/06` §2 y §4, `docs/07` y `docs/08`. El detalle está en el mapa 10 y en la última sección de cada mapa. "Prioridad actual" de `CLAUDE.md` se corrigió el 27/11/2026 (daba por sin mergear la exención, la fase 4D y la llave de colaborador).

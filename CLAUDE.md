@@ -3,6 +3,12 @@
 Sistema web para la **Asociación Vecinal del Barrio Ciudadela** (Comodoro Rivadavia, Chubut).
 Sitio público + gestión de socios + pagos (Mercado Pago) + re-empadronamiento estatutario.
 
+## Cómo se trabaja
+
+El proceso que sigue toda sesión (coordinadora, turnos, modelos por etapa, frenos y
+despliegue) está en @docs/proceso-de-trabajo.md. El mapa del código, para no escanear
+todo de cero, está en `docs/mapa/README.md`.
+
 ## Antes de programar
 
 Leé los documentos de `docs/` en orden. Son la especificación acordada con el cliente
@@ -610,8 +616,11 @@ sus propios mensajes ni su propio estado vacío**: usa estos componentes.
 ## Flujo de trabajo con el operador (Mariano)
 
 - Claude Code trabaja **localmente en Windows**: escribe código, corre dev server, commitea.
-- **Claude Code NO se conecta por SSH al VPS.** Los comandos de servidor se preparan
-  en bloques copiables y Mariano los ejecuta a mano (SSH puerto 2222, root).
+- **Desde el 27/11/2026 Claude Code entra al VPS con `ssh vps-ciudadela`** (clave propia
+  de Ciudadela, root, puerto 2222). Antes de tocarlo se lee `C:\git\vps-contabo\VPS.md`:
+  leer no necesita permiso, cualquier cambio se le muestra antes a Mariano y espera su
+  OK. Los comandos se siguen **copiando** de `docs/10` y `docs/11`, nunca de memoria. Lo
+  que `docs/10` y `docs/11` dicen de "lo ejecuta Mariano a mano" es anterior a esa fecha.
 - El despliegue es git-based: push a GitHub (repo privado) → pull en el VPS → build → PM2 restart.
 - **Un solo entorno desplegado: `vecinalciudadela.ar`** (decisión del 20/08/2026).
   El staging `sigev.redaccion.ar` se dio de baja; lo que dicen `docs/03`, `docs/07`,
@@ -738,13 +747,16 @@ a la línea de base. El detalle está en `docs/07` y los informes en
 `.superpowers/sdd/simulacro/`. Sigue en pie el pendiente operativo de la 6A: correr
 `scripts/fix-withdrawal-reasons.ts` en el VPS.
 
-La **exención de cuota (Art. 7 inc. a.4) está CERRADA** (27/08/2026) **en la branch
-`fee-exemption`, sin mergear y sin desplegar**: cinco tareas —el dominio con su
+**Estado comprobado el 27/11/2026:** `main` y producción están en el mismo commit
+(`09f8560`), con las 24 migraciones aplicadas. Todo lo que este apartado nombra está
+mergeado y desplegado, también lo que más abajo se describe por su rama de origen.
+
+La **exención de cuota (Art. 7 inc. a.4) está CERRADA, MERGEADA y DESPLEGADA**
+(27/08/2026, merge `a609979`): cinco tareas —el dominio con su
 migración, la pestaña Tesorería → Exenciones con asiento y anulación, los cinco cortes
 de cobro, el panel del socio y los tres controles de la ficha—, verificación en vivo
 con el operador (tres sesiones) y una ronda final de arreglos. El módulo no modificó
-**ni un archivo existente** de `src/lib/treasury/*` ni de `src/lib/mp/*`. Lo que falta
-es el merge y el despliegue.
+**ni un archivo existente** de `src/lib/treasury/*` ni de `src/lib/mp/*`.
 
 El **Módulo 7 (Reportes) está CERRADO, MERGEADO y DESPLEGADO** (03/09/2026): el
 núcleo del dominio (Parte 1), el wizard público y el del socio (Parte 2), y la bandeja
@@ -756,10 +768,11 @@ enviar** (`reports.number` + `report_sequences`, patrón de recibos), porque el 
 `20260903203910_report_public_number`, **renumera lo ya enviado** (el "N° 16" de
 producción pasa a N° 1). Procedimiento y verificación post-migración: `docs/10` §4.9.
 
-La **fase 4D (reparto de un cobro de la bandeja entre socios)** está en la rama
-`unmatched-split` (spec 2026-09-10): trae una migración (`payment_split`) y su
-verificación post-deploy es `docs/10` §4.10. Los $ 18.000 del 08/09 esperan ese
-despliegue para repartirse 2+1 desde la pantalla.
+La **fase 4D (reparto de un cobro de la bandeja entre socios)** está mergeada y
+desplegada (rama `unmatched-split`, spec 2026-09-10): su migración (`payment_split`)
+está aplicada en producción y su verificación post-deploy es `docs/10` §4.10. Queda
+por confirmar con Mariano si los $ 18.000 del 08/09 ya se repartieron 2+1 desde la
+pantalla.
 
 El **cron de devengo ya está en el crontab del VPS** (confirmado el 11/09/2026:
 `/admin/salud` muestra la corrida efectiva del 01/09/2026 a las 00:30 con
@@ -772,8 +785,8 @@ que entrar solo. (`GET /v1/payments/search` **sí indexa en producción** — qu
 confirmado en el primer `reconcile` real, que recuperó 24 débitos históricos; en
 sandbox devolvía 0 siempre.)
 
-La **llave `colaborador_habilitado`** (02/09/2026) está implementada en la rama
-`collaborator-switch` para lanzar antes de la IGJ: cierra la rama "En otro
+La **llave `colaborador_habilitado`** (02/09/2026, rama `collaborator-switch`) está
+mergeada y desplegada, para lanzar antes de la IGJ: cierra la rama "En otro
 barrio" de ASOCIATE y el pase a colaborador desde `/mi/solicitudes`, y
 `/mi/documentos` ya no rotula el estatuto reformado como "Norma vigente". Sin
 migración ni variable nueva. Queda pendiente el pase de copy que cita artículos
