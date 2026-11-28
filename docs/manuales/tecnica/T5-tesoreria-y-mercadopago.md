@@ -3,7 +3,7 @@ title: Tesorería y Mercado Pago
 subtitle: Cuotas, cobros, recibos, webhook y conciliación
 series: Serie técnica — Documento 5 de 7
 docx: SIGeV-T5-Tesoreria-y-mercadopago
-version: 1.1
+version: 1.2
 date: 28/11/2026
 ---
 
@@ -545,9 +545,10 @@ el mutex, la carga de contexto y la tabla de resolución.
 
 El aviso de cobro rechazado resuelve al socio por el link o por el preapproval, **nunca por
 el correo del pagador**, que es la casilla de la cuenta de Mercado Pago y puede ser de un
-tercero. Tiene ocho desenlaces, y el asiento va **siempre y fuera del try**: hoy en
-producción, con la lista blanca puesta, el envío falla por diseño y el asiento es lo único
-que queda. La deduplicación busca un aviso ya enviado cuyo resumen empiece con un prefijo
+tercero. Tiene ocho desenlaces, y el asiento va **siempre y fuera del try**: con la lista
+blanca puesta el envío falla por diseño y el asiento es lo único que queda. (Los contadores
+de producción muestran que ahí no bloquea nada desde al menos el 30/09/2026; deducido de las
+corridas, el archivo de entorno no se leyó.) La deduplicación busca un aviso ya enviado cuyo resumen empiece con un prefijo
 que **incluye un espacio final**: sin él, el cobro 77 haría match con el 777.
 
 La cuota de ingreso es el único camino con **dos escrituras que no comparten transacción**,
@@ -712,6 +713,19 @@ pide lugar al presupuesto de correos, difiriendo si no hay.
 lugar** al presupuesto, porque el correo nunca tocó la red. Si contara como error, la corrida
 del último día de cada mes cerraría en 207 para siempre mientras la lista esté puesta.
 
+**Una pausa tampoco lo es, y se cuenta en un campo propio, `paused`.** El recordatorio de
+vencimiento es uno de los cuatro correos que el superadmin puede pausar en Configuración →
+Avisos, y **nace pausado**: la fila de configuración que lo despausa tiene que existir y
+valer `false`. Con el recordatorio pausado, el mailer corta antes del transporte, `reminder`
+suma uno a `paused`, **devuelve el lugar** al presupuesto —no salió ningún correo— y sigue
+con el socio siguiente: la corrida cierra en 200 con `sent: 0`. Nada entra en `errors`, que
+es lo que la dejaría en 207 y pintaría de rojo la pantalla de salud por algo que alguien
+eligió. **La dedupe no se tocó**, y no hace falta: se deduplica contra las filas de
+`notifications`, y un correo pausado no deja ninguna. Por eso, después de reanudar,
+`?force=1` manda el aviso del período aunque la corrida del día ya haya pasado; sin forzar,
+el aviso de ese mes no sale hasta el último día del mes siguiente. Es el único archivo de
+`src/lib/treasury` que tocó la pausa.
+
 Las cuotas atrasadas que el correo menciona se cuentan con los períodos **anteriores** al
 reclamado y no con el estado pendiente a secas: sin eso se colaba la del mes en curso —la que
 deja la reversión al anular un recibo— y el correo nombraba dos veces la misma cuota.
@@ -742,8 +756,40 @@ Por encima está el mailer, con tres bocas —socio, solicitud y reporte— y **
 escritura** de la fila de notificación. Un envío exitoso la escribe como enviada; un fallo,
 como fallida con el **código** del error y nunca la dirección (Ley 25.326). **El bloqueo por
 lista blanca no escribe nada**: es el entorno de prueba andando, no un fallo. Si contara, en
-producción una sola corrida dejaría alrededor de ciento sesenta filas rojas y la pantalla de
-salud nacería inservible.
+un entorno con la lista puesta una sola corrida dejaría alrededor de ciento sesenta filas
+rojas y la pantalla de salud nacería inservible.
+
+### La guarda de pausa
+
+El mailer tiene una segunda guarda, **antes** del transporte y de la lista blanca, y sigue su
+mismo patrón con el hueco cerrado. `makeMailer` recibe ahora tres dependencias —`transport`,
+`db` y `pauses`—, y esta última es obligatoria: un mailer armado sin ella dejaría salir los
+cuatro pausables sin que nadie se entere.
+
+- **La clave sale de la plantilla.** Las cuatro plantillas pausables devuelven su mensaje
+  con un campo `pauseKind`, y el mailer lo lee de ahí; las otras veintidós no lo traen. No
+  puede salir del tipo de la base: `fee_reminder` es el tipo de **tres** correos distintos
+  —el recordatorio mensual, el de solicitudes y el link de pago que manda un admin—, y
+  pausar por tipo apagaría el botón del link. El campo se descarta antes de llamar al
+  transporte.
+- **Tira, no devuelve.** Si el correo está pausado, el mailer lanza un error con el código
+  `EMAIL_PAUSED` y **no escribe ninguna fila**, ni enviada ni fallida: una enviada acreditaría
+  un correo que no salió, y una fallida pintaría de rojo la pantalla de salud y dispararía el
+  resumen diario. Se eligió lanzar porque ningún llamador lee lo que devuelve el mailer: todos
+  esperan que no tire y después cuentan o sellan. Un llamador que nadie actualizó trata la
+  pausa como un fallo de envío —no sella nada, y como mucho cuenta un error—, y **nunca** la
+  registra como enviada.
+- **Si no se puede saber, no sale.** Si la lectura de la pausa falla, el error sube tal cual.
+  Los veintidós siempre activos no leen la configuración: no dependen de que responda.
+- **Cada llamador la reconoce con `isEmailPaused(e)`** y la cuenta aparte: `reminder`,
+  `applications` y `digest` suman a `paused` (nunca a `errors` ni a `failed`); la alerta de
+  reporte la salta sin log y sin contar. El predicado y el código viven en el catálogo, no
+  en el módulo del mailer, porque dieciocho pruebas reemplazan ese módulo entero.
+- **El catálogo** (`src/lib/email/kinds.ts`, módulo puro) es la única fuente de qué correos
+  hay, cómo se llaman, cuáles se pueden pausar y con qué estado nacen: lo leen el mailer, la
+  grilla de Configuración, la action y la pantalla de salud. Una prueba recorre las funciones
+  exportadas de `templates.ts` y falla si alguna no figura: una plantilla nueva obliga a
+  decidir en qué fila va.
 
 El tope de correos es un **presupuesto inyectado por corrida** y no un contador de módulo: el
 procesador del webhook es un singleton de proceso, y un contador global lo habría dejado mudo
@@ -786,6 +832,11 @@ tabla lo omite. La última columna dice si el envío deja una fila de notificaci
 | `reportFiledEmail` | Presentamos tu reporte N° {n} / Tratamos tu iniciativa N° {n} | Presentación ante el organismo, o tratamiento en Comisión | Quien reportó | Sí |
 | `reportBoardAlertEmail` | Nuevo reporte — {Reclamo o Iniciativa} N° {n}: {categoría › subtipo} | Alerta al recibirse | La Comisión | Sí |
 
+De las veintisiete, **cuatro se pueden pausar** (Configuración → Avisos): `feeReminderEmail`,
+`paymentReminderEmail`, `boardDigestEmail` y `reportBoardAlertEmail`. Los dos recordatorios
+**nacen pausados**. Las demás son siempre activas y la grilla las muestra en tres grupos, con
+el motivo.
+
 El copy por **tipo de reporte** se revisa en todas las superficies: un **reclamo** se
 presenta ante un organismo, y una **iniciativa** la trata la Comisión Directiva (Art. 6,
 Derechos 2). Las tres plantillas de reportes distinguen los dos casos en asunto y cuerpo.
@@ -809,8 +860,8 @@ como fallido, porque el socio ya lo tiene y un reenvío le duplicaría el PDF.
 
 ## Dónde está en el código
 
-`src/lib/email/transport.ts`, `index.ts`, `batch-cap.ts` y `templates.ts`; el envío del
-recibo, en `src/lib/treasury/receipt-email.ts`.
+`src/lib/email/transport.ts`, `index.ts`, `batch-cap.ts`, `kinds.ts`, `pauses.ts` y
+`templates.ts`; el envío del recibo, en `src/lib/treasury/receipt-email.ts`.
 
 # 10. Cómo se prueba
 

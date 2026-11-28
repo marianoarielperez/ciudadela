@@ -3,8 +3,8 @@
 Regla: no se arranca un módulo sin cerrar los criterios de aceptación (CA) del anterior.
 El lanzamiento público espera a la oficialización de la IGJ. **Desde el 20/08/2026 hay
 un solo entorno desplegado, `vecinalciudadela.ar`** (el staging `sigev.redaccion.ar` se
-dio de baja): el sitio ya está publicado pero sin difundir, con ASOCIATE apagado y
-`EMAIL_ALLOWLIST` puesta. **Mercado Pago corre ahí con credenciales productivas desde el
+dio de baja): el sitio ya está publicado pero sin difundir, con ASOCIATE apagado
+(de `EMAIL_ALLOWLIST`, los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el `.env` no se leyó)). **Mercado Pago corre ahí con credenciales productivas desde el
 22/08/2026** (piloto real del socio 306), así que no se prueban cobros contra el dominio.
 Los módulos 1-5 son usables internamente desde antes del lanzamiento.
 
@@ -1414,7 +1414,8 @@ productivas~~, ~~webhooks productivos apuntando a `vecinalciudadela.ar`~~ y
 débito funcionó. Desde entonces el dominio corre en producción contra Mercado Pago:
 **no se prueban cobros ahí**.
 
-Checklist que queda: **borrar `EMAIL_ALLOWLIST` del `.env` del VPS** (mientras esté
+Checklist que queda: **confirmar que `EMAIL_ALLOWLIST` esté borrada del `.env` del VPS**
+(los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el `.env` no se leyó);
 definida, los avisos a los socios NO salen) → SPF/DKIM/DMARC del dominio (ya
 autenticado en Brevo) → carga de fichas completa (160 vigentes: 36 activos +
 124 adherentes) → **suscripciones preexistentes vinculadas** (la pantalla existe

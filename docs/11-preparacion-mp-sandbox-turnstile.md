@@ -8,9 +8,10 @@ real ni mueve plata: todo es en modo prueba.
 > desplegado, `vecinalciudadela.ar` (el staging `sigev.redaccion.ar` se dio de
 > baja), y desde el **22/08/2026 ese dominio corre con credenciales PRODUCTIVAS
 > de Mercado Pago**: se hizo un piloto real y el socio 306 se afilió por la web
-> con su débito funcionando. `EMAIL_ALLOWLIST` **sigue puesta** y el botón
-> ASOCIATE sigue apagado; borrar la allowlist es lo único de este tema que queda
-> en el checklist de `docs/07`.
+> con su débito funcionando. El botón ASOCIATE sigue apagado. De `EMAIL_ALLOWLIST`,
+> los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el `.env` no se leyó):
+> confirmar que esté borrada es lo único de este tema que queda en el checklist de
+> `docs/07`.
 >
 > **Consecuencia para todo lo que sigue en este documento: el sandbox es cosa de
 > LOCAL.** Las credenciales de prueba y los planes de prueba van al `.env` de la
@@ -213,7 +214,7 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Parte E (o dummy en local) | `.env` local y del VPS |
 | `TURNSTILE_SECRET_KEY` | Parte E (o dummy en local) | `.env` local y del VPS |
 | `CRON_SECRET` | lo generás vos: `openssl rand -hex 32` (cualquier cadena larga y aleatoria sirve) | `.env` del servidor (`/srv/sigev/app/.env`) **y** `/srv/sigev/.cron-header`, la cabecera que mandan las tareas — los dos tienen que decir lo mismo |
-| `EMAIL_ALLOWLIST` | tus dos casillas de prueba, separadas por coma | `.env` del VPS (se BORRA en el lanzamiento) |
+| `EMAIL_ALLOWLIST` | tus dos casillas de prueba, separadas por coma | `.env` local. En el VPS tiene que estar BORRADA (confirmarlo) |
 
 `EMAIL_ALLOWLIST` mientras dure la etapa de pruebas:
 
@@ -308,7 +309,10 @@ panel dice **"Sin rastro"** —que es distinto de "Atrasado"—.
 - **`applications`** (Módulo 3) manda el recordatorio de pago a las solicitudes
   creadas hace 3 días o más, y expira las creadas hace 7 días o más (el corte va
   por fecha de creación, no por última actividad), cancelando la suscripción en MP.
-  Cada corrida deja `{"reminded":N,"expired":N,"errors":N}`.
+  Cada corrida deja `{"reminded":N,"paused":N,"expired":N,"errors":N}`. `paused` cuenta
+  los recordatorios que **no salieron porque ese correo está pausado** en
+  Configuración → Avisos (nace pausado): no es un error, la corrida cierra en 200 y la
+  solicitud queda sin marcar.
 - **`reconcile`** (fase 4B) es **la red de contención de la plata**: recupera los
   pagos y los débitos cuyo webhook no llegó, sincroniza el estado de las
   suscripciones contra MP y avisa de divergencias de monto. Cada corrida escribe
@@ -392,6 +396,15 @@ qué mes devengar (opcional: sin él usa el mes vencido).
   avisa **octubre** — septiembre queda irrecuperable por esta vía.
 - Corrido dos veces, la dedupe corta: en la segunda corrida `sent` queda en 0 y los
   mismos socios se cuentan en `alreadyNotified`.
+- **Con el recordatorio pausado** (su estado de fábrica; Configuración → Avisos), la
+  corrida del último día cierra en **200 con `sent: 0` y `paused: N`**, con N los socios
+  que tenían la cuota impaga y casilla, y **no escribe ninguna fila** en `notifications`.
+  La dedupe mira esas filas, así que **no ve la pausa**: después de reanudar,
+  `?force=1` manda el aviso del mes, y recién ahí un segundo `?force=1` corta con
+  `alreadyNotified`. Con el correo todavía pausado, forzar corre y vuelve a decir
+  `paused`. Lo que no salió mientras estuvo pausado no se recupera solo.
+- El resumen de `digest` también trae `paused` (uno por destinatario si el resumen está
+  pausado) y cierra en verde.
 
 **`digest` no tiene escotilla**, a propósito: corre todos los días y su ventana es
 el día civil anterior, así que "forzarlo" sería volver a mandar el resumen de ayer.

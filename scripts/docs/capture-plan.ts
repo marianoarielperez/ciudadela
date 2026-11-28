@@ -214,6 +214,32 @@ export const CAPTURES: Capture[] = [
   { manual: "m1", file: "29-documentos", role: "admin", url: "/admin/documentos", fullPage: true },
   { manual: "m1", file: "30-usuarios", role: "superadmin", url: "/admin/usuarios?q=sigev.local", fullPage: true },
   { manual: "m1", file: "31-configuracion", role: "superadmin", url: "/admin/configuracion", fullPage: true },
+  // La pestaña Avisos con la grilla de pausa de correos. La base local está en el
+  // estado de fábrica (sin filas `correo_pausado:*`): los dos recordatorios
+  // salen "Pausado de fábrica" y los otros dos "Activo". El campo de
+  // destinatarios del resumen trae una dirección REAL en la base local, así que
+  // el `prepare` la tapa con una inventada ANTES de la foto. Se pisa el valor del
+  // DOM con el setter nativo y SIN disparar `input`: el estado de React no se
+  // entera, el formulario no queda "sucio" (no aparece la barra de Guardar) y
+  // nada se guarda.
+  {
+    manual: "m1",
+    file: "31b-configuracion-avisos",
+    role: "superadmin",
+    url: "/admin/configuracion?tab=avisos",
+    fullPage: true,
+    ready: 'button[role="switch"]',
+    prepare: async (page) => {
+      await page.waitForSelector("input[name='digestRecipients']", { state: "attached", timeout: 60_000 });
+      await page.evaluate(() => {
+        const input = document.querySelector<HTMLInputElement>("input[name='digestRecipients']");
+        if (!input) throw new Error("no encontré el campo de destinatarios del resumen");
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        if (!setter) throw new Error("no encontré el setter nativo de value");
+        setter.call(input, "comision@ejemplo.org");
+      });
+    },
+  },
   { manual: "m1", file: "32-tesoreria-valores", role: "superadmin", url: "/admin/tesoreria/valores", fullPage: true },
   { manual: "m1", file: "33-salud", role: "superadmin", url: "/admin/salud", fullPage: true },
   // Sin `fullPage`: de la mitad de la página para abajo el padrón electoral es

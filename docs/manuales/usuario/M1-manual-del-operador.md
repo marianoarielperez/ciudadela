@@ -3,8 +3,8 @@ title: Manual del operador
 subtitle: El panel de administración para la Comisión Directiva
 series: Manual de usuario
 docx: SIGeV-M1-Manual-del-operador
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -262,6 +262,10 @@ débito quedó autorizado, la cola no muestra nada y el detalle está en la fich
 Todos llevan el agregado "— Vecinal Ciudadela" al final del asunto. **Al asentar el alta no se
 manda ningún correo de "bienvenida" ni de "aceptación"**: el aviso de que hay ficha es la
 invitación a crear la contraseña.
+
+El recordatorio "A los tres días sin pagar" es uno de los cuatro correos que se pueden pausar
+(capítulo 12) y **sale pausado de fábrica**: mientras siga así, la solicitud que llega al tercer
+día sin pagar no recibe nada, y el vencimiento a los siete días corre igual.
 
 # 4. Solicitudes → De socios
 
@@ -836,8 +840,49 @@ sale es lo que dispara cada acción.
 | Aviso de reporte presentado o tratado | Quien reportó | Al presentarlo o tratarlo |
 | Tu acceso al panel de administración | Un usuario de gestión | Al crearle la cuenta |
 | Resumen del día | La Comisión | Cada mañana, si hubo novedades |
+| Tu solicitud está esperando el pago | Quien dejó el pago pendiente | A los tres días (pausable, nace pausado) |
+| Tu cuota vence mañana | Los socios con la cuota del mes impaga | El último día del mes, a las 10:00 (pausable, nace pausado) |
+| Nuevo reporte | La Comisión | Al entrar un reporte (pausable) |
 
 Al desestimar un reporte **no se manda ningún correo**, a propósito.
+
+## Los que se pueden pausar y los que no
+
+Son **cuatro** los correos que el superadministrador puede pausar, desde Configuración →
+Avisos. Los otros **veintidós salen siempre** y no se pueden apagar: la misma pantalla los lista
+en un desplegable, "Siempre activos (22)", con el motivo.
+
+| Correo | Cuándo sale y a quién | Cómo nace |
+|---|---|---|
+| Recordatorio de vencimiento de cuota | El último día del mes a las 10:00, a los socios con la cuota del mes impaga | **Pausado** |
+| Recordatorio de pago a solicitudes | Todos los días a las 08:05, una vez por solicitud: a quien dejó el pago pendiente hace tres días | **Pausado** |
+| Resumen diario a la Comisión | Todos los días a las 07:30, si hubo novedades | Activo |
+| Alerta de reporte nuevo a la Comisión | Al entrar un reporte | Activo |
+
+Los dos recordatorios **nacen pausados**: mientras nadie los reanude, no salen. Los que siempre
+salen están en tres grupos:
+
+- **Comprobantes y avisos a vecinos y socios**: el recibo, el aviso de cobro rechazado, el link
+  de pago, los acuses de solicitud, el pedido del socio resuelto y los de reportes. La persona
+  los espera o alguien los manda a propósito.
+- **Ingreso y seguridad**: verificación de email, invitaciones, restablecer contraseña, los dos
+  avisos del cambio de mail de ingreso y el enlace para retomar una solicitud. Llevan un enlace
+  de acceso o son un aviso de seguridad: sin ellos la persona no puede entrar.
+- **Re-empadronamiento y bajas**: convocatoria, segunda instancia, constancia, pedido de
+  corrección, presentación rechazada y baja declarada. Son notificaciones del Art. 5° ter: de
+  ellas corren plazos.
+
+**Un correo pausado no sale nunca, y no queda en cola.** Al reanudarlo vuelve a salir desde ese
+momento, pero **lo que no salió mientras estuvo pausado no se manda**. Por ejemplo, si el
+recordatorio de vencimiento estaba pausado el último día del mes, ese mes no se avisó. Hay una
+salida para ese caso: después de reanudarlo, quien administra el servidor puede correr el
+recordatorio a mano y manda el aviso del mes (capítulo 10.2 del manual técnico T3). El
+recordatorio de pago a solicitudes es distinto: si se reanuda mientras la solicitud sigue entre
+los días tres y siete, el recordatorio le sale solo.
+
+Un correo pausado **no deja registro por persona**: no aparece en la ficha ni en Salud como
+fallido. Lo que queda es un número por tarea (ver "Salud" más abajo) y un asiento de auditoría
+de quién pausó o reanudó, y cuándo.
 
 ## El resumen diario a la Comisión
 
@@ -846,7 +891,8 @@ recibidos y sin presentar, y lo que quedó pendiente. **Los días sin novedades 
 nada**, así que una racha de silencio no significa que esté roto.
 
 Quién lo recibe se configura en Configuración → Avisos. Además, cada reporte nuevo dispara un
-correo inmediato a esos mismos destinatarios.
+correo inmediato a esos mismos destinatarios. Los dos se pueden pausar. Un resumen pausado **no
+se rehace**: el de ese día no sale nunca, y el siguiente trae las novedades del día siguiente.
 
 ## Cuando un correo no sale
 
@@ -854,10 +900,17 @@ Todos los envíos ocurren **después** de que la acción ya quedó registrada: u
 nunca deshace un cobro, una baja ni un asiento. Si falla, el sistema lo anota y aparece en Salud
 → Correo, con el botón **Reenviar**.
 
-Hay un caso especial que **no es una falla**. Mientras el sitio esté en período de prueba, hay
-una lista blanca de casillas y **ningún correo sale fuera de esa lista**. Los avisos ámbar del
-tipo "el email no salió" que veas en ese período son eso, no un problema del sistema. El día del
-lanzamiento se saca la lista y los correos empiezan a salir a todo el mundo.
+Hay dos casos especiales que **no son una falla**.
+
+- **Un correo pausado.** Si el recordatorio de vencimiento o el de pago a solicitudes (que nacen
+  pausados), el resumen diario o la alerta de reporte están pausados, no salen y **no aparecen
+  como fallidos**. Antes de buscar un problema, mirá Configuración → Avisos: si el interruptor
+  de ese correo está en "Pausado", es eso.
+- **La lista blanca de casillas.** En un entorno de prueba puede haber una lista de casillas y
+  **ningún correo sale fuera de esa lista**; los avisos ámbar del tipo "el email no salió" son
+  eso, no un problema del sistema. En producción la lista ya no bloquea nada desde al menos el
+  30/09/2026 (se dedujo de lo que muestran los contadores de las corridas; el archivo de entorno
+  no se leyó): confirmar que esté borrada es un paso del lanzamiento.
 
 Un aviso que no salió **no acredita notificación**. En el re-empadronamiento eso tiene
 consecuencias: sin notificación no corre el plazo del vecino, y por eso a quien no se le pudo
@@ -906,13 +959,16 @@ panel.
 ![Configuración](../img/m1/31-configuracion.png)
 
 `/admin/configuracion` tiene una tira de estado arriba —valor de cuota, botón ASOCIATE, socio
-colaborador, feriados cargados y destinatarios del resumen— y cinco pestañas.
+colaborador, feriados cargados, destinatarios del resumen y **correos pausados**— y cinco
+pestañas. La tarjeta de correos dice "2 de 4" cuando están pausados los dos recordatorios (el
+estado de fábrica) y "Ninguno" cuando no hay ninguno pausado; nunca se pinta en ámbar, porque
+pausar es una decisión, no una rotura. Hace clic y lleva a Avisos.
 
 | Pestaña | Qué se configura | Efecto |
 |---|---|---|
 | Sitio público | Botón ASOCIATE, categoría colaborador, contacto | Lo que ve el vecino |
 | ASOCIATE | Textos legales y los planes de Mercado Pago | El trámite de alta |
-| Avisos | Destinatarios del resumen diario | Quién recibe los correos |
+| Avisos | Qué correos se mandan, con un interruptor cada uno, y los destinatarios del resumen diario | Qué correos salen y quién recibe el resumen |
 | Tesorería | El valor de la cuota nuevo | Lo que se cobra |
 | Feriados | Alta y baja de feriados | El cómputo de la cartelera |
 
@@ -923,6 +979,27 @@ pase a colaborador; se prende el día que la IGJ oficialice el estatuto reformad
 
 Los feriados no son decorativos: la cartelera cuenta **días hábiles**, y si falta el año que el
 cálculo necesita, el sistema se planta en vez de contar mal.
+
+### La pestaña Avisos: pausar un correo
+
+![La pestaña Avisos, con los cuatro correos que se pueden pausar y los destinatarios del resumen](../img/m1/31b-configuracion-avisos.png)
+
+Arriba están **Correos que manda el sistema**: una fila por cada uno de los cuatro correos que
+se pueden pausar (capítulo 12), con su nombre, cuándo sale y a quién, y su estado en texto,
+**Activo** o **Pausado**. Si está pausado dice desde cuándo y quién lo hizo ("Pausado el
+DD/MM/AAAA por Fulano"), o "Pausado de fábrica" si nadie lo tocó. El recordatorio de
+vencimiento muestra además el próximo envío —el último día del mes a las 10:00— y, si está
+pausado, que ese envío "no va a salir". Abajo, el desplegable **Siempre activos (22)** lista los
+que no se pueden pausar, sin interruptor. Después vienen los destinatarios del resumen diario,
+como siempre.
+
+- **Pausar** aplica en el acto, con un clic en el interruptor. El cartel dice "Envío pausado".
+- **Reanudar** pide confirmación: "Desde ahora vuelve a salir. Lo que no salió mientras estuvo
+  pausado no se manda." Recién al confirmar vuelve a salir, y el cartel dice "Envío reanudado".
+- Es **solo del superadministrador**, y los dos cambios quedan en auditoría con quién y cuándo.
+- Los interruptores **no son parte del botón Guardar** de la pestaña: guardar los destinatarios
+  no cambia ninguna pausa, ni pausar cambia lo que tengas escrito sin guardar.
+- El cambio rige desde el correo siguiente: no hace falta esperar ni reiniciar nada.
 
 ## Valores de cuota
 
@@ -982,6 +1059,20 @@ mantenimiento de solicitudes, por día; el resumen, solo cuando hay novedades.
 | "N socios vigentes dejaron de pagar por débito…" | Revisar: pueden haber pasado a efectivo |
 | "N cobros esperan una decisión en la bandeja…" | Resolverlos en Tesorería → Sin conciliar |
 | "N recibos quedaron sin ningún intento de envío." | Reenviarlos desde la pestaña Correo |
+
+**Los correos pausados no son nada de lo de arriba.** En la pestaña **Correo**, sobre los avisos,
+aparece una línea neutra, sin color de alerta: "2 correos pausados: recordatorio de vencimiento
+de cuota y recordatorio de pago a solicitudes. Cuántos no salieron lo dice cada tarea." Trae un
+enlace a Configuración → Avisos. **No es algo para arreglar**: no suma al punto rojo ni al
+"Para revisar", y es lo normal mientras los dos recordatorios sigan pausados de fábrica. Con algo
+pausado, el cartel verde deja de decir que "no quedó ningún email sin salir" y dice que ninguno
+**falló** y que hay correos pausados.
+
+Cuántos correos no salieron lo dice cada tarea, en la pestaña **Tareas**: el resultado de la
+última corrida del recordatorio, de la de solicitudes y del resumen diario trae un número
+**paused**. Por ejemplo, el recordatorio del último día del mes con el correo pausado cierra
+bien con `sent: 0` y `paused` igual a los socios que tenían la cuota impaga y casilla. La alerta
+de reporte nuevo no pasa por ninguna tarea, así que pausada no queda contada en ningún lado.
 
 ## Padrón electoral
 
@@ -1089,8 +1180,10 @@ asiento en el acta que elegiste.
 # 14. Preguntas frecuentes y problemas
 
 **No le llega el correo a un socio.** Mirá Salud → Correo: si el envío falló, ahí está con el
-botón **Reenviar**. En período de prueba ningún correo sale fuera de la lista blanca y eso no es
-una falla. Si la casilla está mal escrita, corregila en la ficha del socio.
+botón **Reenviar**. Si el correo es uno de los cuatro que se pueden pausar, mirá antes
+Configuración → Avisos: **pausado no es una falla** y no aparece en Salud como fallido. En un
+entorno de prueba, además, ningún correo sale fuera de la lista blanca, y eso tampoco lo es. Si
+la casilla está mal escrita, corregila en la ficha del socio.
 
 **El socio dice que pagó y no figura.** Fijate primero en Tesorería → Sin conciliar: si entró sin
 referencia o de una suscripción sin vincular, está ahí esperando que alguien lo impute. Si no

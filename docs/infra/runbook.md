@@ -1527,7 +1527,7 @@ Tres comprobaciones que no muestran secretos:
 # En el servidor, como root. Solo lee.
 sudo -u sigev -H grep -n 'SEED_TEST_USERS\|SEED_ALLOW_TEST_USERS' /srv/sigev/app/.env   # nada, o a lo sumo SEED_TEST_USERS="false" (docs/10 §4.0)
 sudo -u sigev -H grep -c '^ALLOW_LOCALHOST_BASE_URL=' /srv/sigev/app/.env               # 0
-sudo -u sigev -H grep -c '^EMAIL_ALLOWLIST=' /srv/sigev/app/.env                        # 1 hasta el lanzamiento; 0 después
+sudo -u sigev -H grep -c '^EMAIL_ALLOWLIST=' /srv/sigev/app/.env                        # 0 es lo esperado: los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el .env no se leyó). Si da 1, avisar a Mariano
 ```
 
 `CRON_SECRET` no se cambia a mano: `/srv/sigev/.cron-header` tiene que decir el mismo valor, y rotarlo es una tarea aparte. Si `deploy.sh` termina diciendo que la sonda respondió 401, la cabecera y el `.env` dejaron de coincidir: avisar a Mariano.
@@ -1612,7 +1612,7 @@ Como la correría el crontab, como `sigev` y dejando su log. Sirve para las tres
 
 #### Las dos escotillas: el devengo y el recordatorio
 
-`accrual` y `reminder` actúan un solo día del mes. Si esa corrida se perdió, `?force=1` la dispara cualquier día. **Actúan de verdad**: el devengo crea las cuotas del mes vencido y el recordatorio manda correos. **Solo con el OK de Mariano.** Volver a correrlos no duplica nada (`docs/11` Parte H explica qué esperar de cada uno).
+`accrual` y `reminder` actúan un solo día del mes. Si esa corrida se perdió, `?force=1` la dispara cualquier día. **Actúan de verdad**: el devengo crea las cuotas del mes vencido y el recordatorio manda correos, salvo que ese correo esté pausado en Configuración → Avisos (nace pausado): entonces no manda ninguno, responde 200 con `sent: 0` y `paused` con los socios que habría avisado, y no escribe filas. **Solo con el OK de Mariano.** Volver a correrlos no duplica nada (`docs/11` Parte H explica qué esperar de cada uno).
 
 ```bash
 # En el servidor, como root (corre como sigev). El devengo perdido.

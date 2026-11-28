@@ -3,7 +3,7 @@ title: Instalación, despliegue y operación
 subtitle: Entorno local, producción, crons, backups y diagnóstico
 series: Serie técnica — Documento 3 de 7
 docx: SIGeV-T3-Instalacion-despliegue-operacion
-version: 1.1
+version: 1.2
 date: 28/11/2026
 ---
 
@@ -233,7 +233,7 @@ falta.
 | `MP_ACCESS_TOKEN` | sí | **productivo desde el 22/08/2026** | Sin él no hay cobros ni conciliación |
 | `MP_WEBHOOK_SECRET` | sí | del panel productivo | Si no coincide con el panel de Mercado Pago, la ruta responde 401 sin persistir el aviso; la única señal es el contador de firmas rechazadas de la pantalla de salud, con ventana de 24 h |
 | `BREVO_SMTP_HOST` · `_PORT` · `_USER` · `_KEY` y `MAIL_FROM` | para enviar | sí | Sin las cuatro de Brevo más el remitente, cae al transporte de consola. La dirección remitente tiene que estar verificada en Brevo |
-| `EMAIL_ALLOWLIST` | no | **se borra al lanzar** | Definida, ningún correo sale fuera de la lista |
+| `EMAIL_ALLOWLIST` | no | **borrada** | Definida, ningún correo sale fuera de la lista. Los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el archivo de entorno no se leyó): confirmar que esté borrada |
 | `MAIL_BATCH_CAP` | no | `50` | Tope de **correos** por corrida. Vacío, cero o basura caen a 50 |
 | `UPLOADS_DIR` | sí en producción | `/var/sigev/uploads`, del usuario `sigev` | La aplicación caería **en silencio** dentro del árbol del repositorio, fuera del backup. Por eso el script de despliegue la exige y frena antes de cambiar nada |
 | `RECEIPTS_DIR` | sí en producción | `/var/sigev/recibos`, del usuario `sigev` | Misma falla silenciosa, y la misma guarda del script de despliegue |
@@ -269,11 +269,26 @@ editan desde **Configuración** (`/admin/configuracion`) salvo donde se indique.
 | `terms_text` · `privacy_consent_text` | Configuración → ASOCIATE | Textos legales del alta, en texto plano | El formulario queda vacío |
 | `mp_plan_active_id` · `mp_plan_shared_id` | Configuración → ASOCIATE | Los dos planes de Mercado Pago. **Opcionales**: su único uso vivo es el aviso de divergencia entre plan y valor | Ese aviso no corre |
 | `digest_recipients` | Configuración → Avisos | Quién recibe el resumen diario | Vacío significa "nadie": el resumen no sale y la corrida igual cierra bien |
+| `correo_pausado:fee_reminder` | Configuración → Avisos (interruptor, sólo superadmin) | Pausa el recordatorio de vencimiento de cuota | **El valor de fábrica: pausado** |
+| `correo_pausado:application_payment_reminder` | Ídem | Pausa el recordatorio de pago a solicitudes | **El valor de fábrica: pausado** |
+| `correo_pausado:board_digest` | Ídem | Pausa el resumen diario a la Comisión | El valor de fábrica: activo |
+| `correo_pausado:report_board_alert` | Ídem | Pausa la alerta de reporte nuevo a la Comisión | El valor de fábrica: activo |
 | `elecciones_en_curso` | Padrón electoral | Bloquea cambios de categoría durante el acto eleccionario | Cuenta como apagada |
 | `reempadronamiento_proceso_id` | El propio proceso, al convocarse | Cuál es el proceso de re-empadronamiento vivo | El alta pública no queda suspendida y el botón del re-empadronamiento no aparece; el tablero lo denuncia en rojo |
 
 El lector de configuración compara de forma **estricta** contra el valor booleano
 verdadero: la cadena `"true"`, el número `1` y el valor nulo cuentan como apagado.
+
+Las cuatro claves `correo_pausado:*` son la excepción a "si falta, apagada" y se leen con
+otra función (`resolvePause`, en el catálogo de correos). **Una fila ausente, o con un
+valor que no es booleano, vale lo que dice el catálogo**: pausado para los dos
+recordatorios, activo para los otros dos. Por eso no hay siembra ni migración, y una base
+nueva de desarrollo arranca igual que producción. **Reanudar escribe `false`; nunca borra
+la fila**, porque borrarla devolvería el correo a su valor de fábrica. Cada fila guarda
+quién la tocó y cuándo, y cada cambio deja un asiento de auditoría (T7, capítulo 9). El
+mailer lee la clave **sin caché y en cada envío**, así que pausar o reanudar rige desde el
+envío siguiente, sin desplegar ni reiniciar. Quien escriba una clave `correo_pausado:*` de
+cualquier otro correo no consigue nada: ninguna parte del código la lee.
 
 La división que atraviesa el archivo: las páginas públicas leen con caché —etiqueta
 `config`, invalidada por las acciones que escriben— y **toda guarda lee directo, sin
@@ -288,7 +303,8 @@ edita**: se asienta otro encima, como un acta (capítulo 10.1).
 ## Dónde está en el código
 
 `src/lib/config-keys.ts` (módulo puro, sin un solo import), `src/lib/config.ts`,
-`src/lib/cache-tags.ts`, `src/app/admin/configuracion/actions.ts`.
+`src/lib/cache-tags.ts`, `src/app/admin/configuracion/actions.ts`; para la pausa de
+correos, `src/lib/email/kinds.ts` (el catálogo) y `src/lib/email/pauses.ts` (el lector).
 
 ---
 
@@ -542,6 +558,16 @@ auditoría. El devengo y el recordatorio llevan siempre el campo de forzado en e
 también en falso: si sólo apareciera al forzar, la pantalla no podría separar una corrida
 automática de una fila vieja sin el campo.
 
+**El resumen de tres tareas trae un contador `paused`**: el recordatorio de vencimiento
+(`reminder`), el mantenimiento de solicitudes (`applications`) y el resumen diario
+(`digest`). Cuenta los correos que **no salieron porque ese tipo está pausado** en
+Configuración → Avisos. No es un error: la corrida cierra en 200 y la pantalla de salud no
+se pinta. Como los dos recordatorios **nacen pausados**, en una base sin tocar es lo normal
+que `reminder` diga `sent: 0` y `paused` con tantos como socios con deuda y casilla, y que
+`applications` diga `reminded: 0` y `paused` con las solicitudes que estaban en su ventana.
+La alerta de reporte nuevo se pausa también, pero no la dispara ninguna tarea: queda sin
+contar en ningún lado.
+
 Forma de cada línea del crontab de `sigev`:
 
 ```bash
@@ -613,6 +639,11 @@ Qué esperar y qué cuidar:
 - El recordatorio **adapta el texto por calendario, no por el parámetro**, y avisa por el
   período que corresponde al día en que se lo corre: perdido el aviso de septiembre y
   forzado en octubre, avisa octubre.
+- **Pausar no cuenta como haber avisado.** Un correo pausado no deja fila en
+  `notifications`, y la dedupe del recordatorio mensual mira esas filas: después de
+  reanudar, `?force=1` manda el aviso del mes aunque la corrida del día ya haya pasado
+  (`paused` en lugar de `sent`). Lo que no salió mientras estuvo pausado **no se recupera
+  solo**.
 
 De esa validación sale una **sonda que no corre nada**: con un valor que la aplicación no
 acepta, el devengo responde 400 si el secreto de la cabecera es el correcto y 401 si no,
@@ -738,15 +769,29 @@ las dos horas abierta) y **Nunca corrió**.
 | Bandeja con filas pendientes | Cobros que no se pudieron imputar | Resolverlos desde Tesorería → Sin conciliar; es trabajo normal, no una falla |
 | Firmas rechazadas en 24 h | El secreto del webhook no coincide con el panel de Mercado Pago | Cotejar las dos solapas del panel contra el archivo de entorno |
 | Avisos fallidos o recibos sin enviar | Fallos reales de envío, con su **código**, o envíos diferidos por el tope de correos | Reenviar desde la propia pantalla o desde el recibo (capítulo 10.5) |
+| "N correos pausados" en la pestaña Correo, o `paused` en el resumen de una tarea | Ese tipo de correo está pausado, por decisión o por su valor de fábrica; no es una rotura | Nada. Para reanudar, Configuración → Avisos; para recuperar el recordatorio, capítulo 10.2 |
 
 Un punto que ahorra un susto: **un bloqueo por lista blanca de correo no es un fallo**. Se
-cuenta aparte y no escribe fila roja. Si contara, en producción —donde la lista sigue
-puesta— una sola corrida dejaría unas 160 filas rojas y la pantalla nacería inservible.
+cuenta aparte y no escribe fila roja. Si contara, en un entorno con la lista puesta una sola
+corrida dejaría unas 160 filas rojas y la pantalla nacería inservible. (Los contadores de
+producción muestran que ahí no bloquea nada desde al menos el 30/09/2026: deducido de las
+corridas, el archivo de entorno no se leyó.)
+
+**Un correo pausado tampoco es un fallo**, y la pantalla lo trata igual de neutro. En la
+pestaña **Correo**, arriba del panel de avisos, aparece una línea sin color de alerta:
+"N correos pausados: … Cuántos no salieron lo dice cada tarea.", con un enlace a
+Configuración → Avisos. No es un panel nuevo —la pantalla tiene siete— y no genera ni
+"actuar" ni "revisar". Con algo pausado, el cartel verde deja de decir que no quedó ningún
+email sin salir y dice que ninguno **falló** y que hay correos pausados; lo mismo el vacío
+del panel de avisos fallidos. La cuenta de lo que no salió está en el contador `paused` del
+resumen de cada tarea, en la pestaña **Tareas**. Como la pausa no escribe fila en
+`notifications`, no hay nada por vecino.
 
 ## Dónde está en el código
 
 `src/app/admin/salud/`, `src/lib/admin/health.ts`, `src/lib/admin/health-alerts.ts`,
-`src/lib/admin/health-backup.ts`, `src/lib/admin/salud-tabs.ts`.
+`src/lib/admin/health-backup.ts`, `src/lib/admin/salud-tabs.ts`,
+`src/components/admin/health-panels.tsx` (la línea de correos pausados).
 
 ---
 
@@ -863,6 +908,10 @@ servidor, como el usuario `sigev`: desde afuera, Nginx contesta 404 a `/api/cron
 3. Volver a correrlo no duplica nada: la segunda vez crea cero cuotas.
 4. Para el recordatorio, la otra escotilla. Avisa por el período que corresponde **al día
    en que se lo corre**: un aviso perdido de un mes no se recupera al mes siguiente.
+5. Si el recordatorio estaba **pausado** cuando le tocó, la corrida cerró en verde con
+   `sent: 0` y `paused` distinto de cero, y no dejó fila: no se recupera solo. Después de
+   reanudar en Configuración → Avisos, la escotilla del recordatorio manda el aviso del mes.
+   Con el correo todavía pausado, la escotilla corre igual y vuelve a decir `paused`.
 
 ## 10.3 Correr la conciliación a mano
 
@@ -880,8 +929,10 @@ El comando está en `docs/infra/runbook.md`, 4.7 ("Correr una tarea a mano").
 1. Entrar como **superadmin** a Usuarios (`/admin/usuarios`). Los estados accionables son
    "invitado" e "invitación vencida"; el reenvío está en la ficha, sección Invitación, y
    deja asiento de auditoría.
-2. **Un bloqueo por lista blanca de correo no cuenta como fallo**: si la lista sigue
-   definida, el correo no salió aunque la pantalla no muestre un error.
+2. **Un bloqueo por lista blanca de correo no cuenta como fallo**: si la lista estuviera
+   definida, el correo no saldría aunque la pantalla no muestre un error. (En producción
+   no bloquea nada desde al menos el 30/09/2026, deducido de las corridas.) La invitación
+   es uno de los correos que **no se pueden pausar**.
 3. Para un alta, Usuarios → Nuevo con nombre y correo. La cuenta nace con una contraseña
    aleatoria que **nadie conoce**: el acceso se obtiene canjeando el enlace de la
    invitación, que es de un solo uso.
@@ -917,11 +968,15 @@ Pendiente operativo anotado del Módulo 6.
 
 ## 10.7 Lanzar al público
 
-**Borrar la lista blanca de correo es un paso manual** y no ocurre solo.
+**Borrar la lista blanca de correo es un paso manual** y no ocurre solo. Los contadores de
+producción muestran que ya no bloquea nada desde al menos el 30/09/2026 (deducido de las
+corridas; el archivo de entorno no se leyó).
 
-1. **Borrar `EMAIL_ALLOWLIST`** del archivo de entorno del servidor y volver a desplegar
-   (`docs/infra/runbook.md`, 4.6). Mientras siga definida, ningún correo sale fuera de la
-   lista, y eso incluye recordatorios y el resumen diario.
+1. **Confirmar que `EMAIL_ALLOWLIST` esté borrada** del archivo de entorno del servidor
+   (`docs/infra/runbook.md`, 4.6); si no lo está, borrarla y volver a desplegar. Definida,
+   ningún correo sale fuera de la lista, y eso incluye recordatorios y el resumen diario.
+   Ojo con el orden: **los dos recordatorios nacen pausados**, así que lo que decide cuándo
+   empiezan a salir es Configuración → Avisos, no esta variable.
 2. **Cargar `digest_recipients`** en Configuración → Avisos con la dirección de la Comisión.
    Vacío significa que el resumen no se manda a nadie y la corrida igual cierra en verde.
 3. **Prender `colaborador_habilitado`** el día que la Inspección General de Justicia

@@ -130,6 +130,7 @@ Lo que se hizo, por pantalla:
 | Tablero de reempadronamiento | "Convocados sin aviso por correo" lista 24 vecinos con nombre y número | `prepare` que pliega `#sin-aviso` (m1/09 y m1/11) |
 | Cierre del libro | la nómina de los 125 que se darían de baja (15.852 px de alto) | `fullPage: false` |
 | Otros ingresos | la columna "Registró" muestra el nombre de la cuenta de gestión del operador | recapturada a viewport (3499306): la columna queda fuera |
+| Configuración → Avisos (m1/31b) | el campo "Destinatarios del resumen diario" trae una dirección real en la base local | `prepare` que pisa el valor del campo con `comision@ejemplo.org` usando el setter nativo, sin disparar `input`: no queda dirty y no se guarda. La base tiene que estar en el estado de fábrica (sin filas `correo_pausado:*`) para que salgan los dos recordatorios "Pausado de fábrica" |
 
 ## 9. Comportamientos que sorprendieron (material para M1)
 

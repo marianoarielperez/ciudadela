@@ -3,7 +3,7 @@ title: Resumen técnico
 subtitle: SIGeV en veinte páginas, con una guía para quien revisa el código
 series: Resumen para revisión externa — 2 de 2
 docx: SIGeV-R2-Resumen-tecnico
-version: 1.1
+version: 1.2
 date: 28/11/2026
 ---
 
@@ -560,8 +560,9 @@ y línea. Nada de esto se corrigió: la serie describe el código y anota la dif
 
 Hay además un hallazgo **abierto** desde el 11/09/2026: los avisos del proveedor de pagos llegan
 tarde o no llegan, y por ahora el dinero lo asienta la conciliación diaria; la red funciona, pero
-la causa no está cerrada. Y tres pendientes operativos que no son de código: la lista blanca de
-correo sigue definida en producción y borrarla es un paso manual del lanzamiento; los
+la causa no está cerrada. Y tres pendientes operativos que no son de código: confirmar que la lista blanca
+de correo esté borrada en producción (los contadores muestran que no bloquea nada desde al
+menos el 30/09/2026; deducido de las corridas, el archivo de entorno no se leyó); los
 destinatarios del resumen diario no están cargados; y el script que reconcilia los motivos de
 baja todavía no se corrió en el servidor.
 

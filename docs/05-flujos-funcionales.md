@@ -622,8 +622,21 @@ Cada email estatutario crea una Notificacion; los webhooks de Brevo actualizan
 un transporte envolvente bloquea todo envío a direcciones que no estén en la
 lista y lo registra sin escribir la dirección completa en el log. La guarda está
 en el **transporte**, no en cada llamador: cubre wizard, panel y cron por igual,
-y no hay forma de esquivarla agregando una pantalla nueva. Producción **no** la
-define — borrarla es un paso del checklist de lanzamiento de `docs/07`.
+y no hay forma de esquivarla agregando una pantalla nueva. En producción
+los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el `.env` no se leyó):
+confirmar que esté borrada es un paso del checklist de lanzamiento de `docs/07`.
+
+**Pausa de correos por tipo (28/11/2026)**: cuatro correos se pueden pausar desde
+Configuración → Avisos (superadmin): el recordatorio de vencimiento de cuota, el
+recordatorio de pago a solicitudes, el resumen diario a la Comisión y la alerta de
+reporte nuevo. Los dos recordatorios **nacen pausados**; los otros veintidós son
+siempre activos. La guarda vive en el **mailer** y es anterior al transporte: un correo
+pausado lanza `EMAIL_PAUSED` y **no escribe ninguna fila** (ni enviada ni fallida), así
+que no cuenta como notificación ni como fallo. No hay cola: lo que no salió mientras
+estuvo pausado no se manda al reanudar. Cada cron dice cuántos quedaron pausados
+(`paused` en su resumen) y cierra en verde. Después de reanudar el recordatorio de
+vencimiento, `?force=1` manda el aviso del mes (`docs/11` Parte H). Pausar y reanudar
+quedan en la auditoría (`email_pause`, `email_resume`).
 
 ## 10. Mantenimiento automático de solicitudes (cron diario)
 
@@ -645,7 +658,10 @@ cómo se instala y cómo se corre a mano: `docs/infra/runbook.md`, 4.7). Cada co
    `approved_pending_minute` y `pending_board` **no vencen nunca**: ahí la pelota
    la tiene la Comisión Directiva, y al vecino no se le puede caer una solicitud
    por una demora que no es suya.
-3. Devuelve `{reminded, expired, errors}` y deja asiento de auditoría de la
+3. Devuelve `{reminded, paused, expired, errors}` (`paused`: recordatorios que no salieron
+   porque ese correo está pausado, que es su estado de fábrica; no son errores y la
+   solicitud queda sin marcar, así que si se reanuda mientras sigue en su ventana el
+   recordatorio le sale) y deja asiento de auditoría de la
    corrida — incluso si falló a la mitad, porque ese asiento es el único registro
    consultable de qué alcanzó a hacer.
 

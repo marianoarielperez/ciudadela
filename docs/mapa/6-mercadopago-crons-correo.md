@@ -15,7 +15,7 @@ real de vecinos: antes de cambiar algo, leé el archivo entero, no sólo este ma
   y acá se describe sólo su contrato con la ruta: `src/lib/applications/cron.ts`,
   `src/lib/treasury/accrual.ts`, `src/lib/treasury/reminder.ts`,
   `src/lib/admin/digest.ts`, `src/lib/reports/retention.ts`.
-- `src/lib/email/{transport,index,batch-cap,templates}.ts`.
+- `src/lib/email/{transport,index,batch-cap,templates,kinds,pauses}.ts`.
 - Pantallas de admin que operan MP: `/admin/tesoreria/suscripciones` (lista,
   `[preapprovalId]/vincular`, `[preapprovalId]/cancelar`), `/admin/tesoreria/valores`
   (lote REG-34), los ids de plan en `/admin/configuracion`. La adhesión del socio
@@ -366,7 +366,12 @@ ya es local): se reenvía desde el recibo.
 enviar `paymentReminderEmail` → persistir token → sellar `remindedAt`); expiración de
 `started|pending_payment` con ≥7 d (`updateMany` condicional), luego
 `cancelPreapproval` + espejo `cancelled`, best-effort (cuenta en `errors`). Si se cae
-una consulta entera lanza `ApplicationsCronFailure` con el parcial.
+una consulta entera lanza `ApplicationsCronFailure` con el parcial. Resultado:
+`{ reminded, paused, expired, errors }`. **Con `application_payment_reminder` pausado**
+(nace pausado) el mailer tira `EMAIL_PAUSED` antes del transporte y el cron cuenta
+`paused++` y sigue: no suma a `errors` (no pasa a 207), no persiste el token y no sella
+`remindedAt`, así que la solicitud queda en la consulta de mañana y, si se reanuda
+mientras sigue en la ventana de 3 a 7 días, recibe el recordatorio.
 
 **Devengo / recordatorio / resumen**: interiores en mapas de tesorería/admin. Del lado
 del correo: el recordatorio usa `makeMailBudget()`, cuenta `allowlistBlocked` aparte (y
@@ -375,6 +380,13 @@ devuelve el cupo) y dedupe por `Notification` `fee_reminder` del `period` con st
 (`Configuration`) con `sendToMember({memberId:null, type:"board_digest"})` y cuenta
 `allowlistBlocked` aparte. La ruta del resumen corre ANTES
 `reportRetention.purge()` todos los días (best-effort, su fallo no pinta rojo).
+**Pausa (28/11/2026)**: ambos cuentan además `paused` en su resumen (`reminder`: `paused++`
+y `budget.refund()`; `digest`: `paused++`, uno por destinatario, sin sumar a `failed`) y la
+corrida cierra en verde: el criterio de `ok` de las rutas no mira `paused`. La dedupe del
+recordatorio mensual NO se tocó y no ve la pausa (no hay fila `Notification`), así que
+después de reanudar `?force=1` manda el aviso del mes. `reports/notify.ts` (la alerta de
+reporte) salta la pausa con `continue`, sin log y sin contador. En `src/lib/treasury`
+cambió sólo `reminder.ts`.
 
 ## Correo (`src/lib/email`)
 
@@ -386,8 +398,29 @@ devuelve el cupo) y dedupe por `Notification` `fee_reminder` del `period` con st
   `EMAIL_ALLOWLIST` (CSV, minúsculas) no está vacía. Bloqueo = throw con `code =
   ALLOWLIST_BLOCK_CODE ("EMAIL_ALLOWLIST")` y log sin dirección. Vive en el transporte:
   cubre todo call-site.
-- **Mailer** (`index.ts` `makeMailer({transport, db})`): `send` → transporte →
-  `Notification` `sent` con `brevoMessageId`. Si el transporte tira: si NO es bloqueo
+- **Catálogo** (`kinds.ts`, puro, sin Prisma ni Next): `PAUSABLE_EMAILS` (cuatro, con
+  etiqueta, plantilla, cuándo, a quién, `pausedByDefault`, `cronJob`, `cronTime`; los dos
+  recordatorios nacen pausados), `ALWAYS_ON_EMAIL_GROUPS` (22 en tres grupos con su
+  motivo, sólo para la grilla), `emailPauseKey` (`correo_pausado:<kind>`),
+  `isPausableEmailKind`, `resolvePause(kind, value)` (la ÚNICA función que decide: boolean
+  o, si no, el valor de fábrica). Un test recorre las funciones exportadas de
+  `templates.ts` y falla si alguna no figura: una plantilla nueva obliga a ubicarla.
+  Los horarios los fija el crontab (`deploy/cron/sigev.crontab`), no el código: el test
+  ata `cronTime` a la línea del repo.
+- **Mailer** (`index.ts` `makeMailer({transport, db, pauses})`): **primero la guarda de
+  pausa** y recién después `send` → transporte → `Notification` `sent` con
+  `brevoMessageId`. La guarda: si el mensaje trae `pauseKind` (sólo lo ponen las cuatro
+  plantillas pausables: `feeReminderEmail`, `paymentReminderEmail`, `boardDigestEmail`,
+  `reportBoardAlertEmail`) y `deps.pauses.isPaused(kind)` dice que sí, lanza
+  `emailPausedError(kind)` (`code = EMAIL_PAUSED_CODE = "EMAIL_PAUSED"`) **sin tocar el
+  transporte y sin escribir NINGUNA fila** (ni `sent` ni `failed`). `pauses` es obligatorio
+  en `MailerDeps`; el singleton usa `emailPauses` de `pauses.ts`. Si la lectura falla, el
+  error sube y el correo pausable no sale; un mensaje sin `pauseKind` no lee la
+  configuración. `pauseKind` no se pasa al transporte. Los llamadores lo reconocen con
+  `isEmailPaused(e)` (en `kinds.ts`, no en `@/lib/email`: 18 pruebas mockean ese módulo
+  entero). La clave sale de la **plantilla** y no del `NotificationType`: `fee_reminder`
+  es el tipo de tres correos (recordatorio mensual, recordatorio de solicitudes y link de
+  pago de un admin). Si el transporte tira: si NO es bloqueo
   de allowlist, escribe `Notification` `failed` con `error = failureCode(e)` (el `code`
   o el `name`, nunca la dirección) y relanza siempre. **Bloqueo de allowlist no deja
   fila** y no cuenta como fallo. Fachadas: `sendToMember` (memberId puede ser null),
@@ -405,13 +438,13 @@ devuelve el cupo) y dedupe por `Notification` `fee_reminder` del `period` con st
 | `invitationEmail` | sólo dentro de `portalInvite` (templates.ts l. 119) |
 | `portalInvite` | `members/invitation-email.ts`, `admin/solicitudes/actions.ts`, `admin/socios/carga/[numero]/actions.ts`, `admin/reempadronamiento/presentaciones/[id]/actions.ts` |
 | `passwordResetEmail` | `(public)/ingresar/recuperar/actions.ts` |
-| `loginEmailMovedNotice` / `loginEmailVerification` | `members/access.ts`, `members/account-email-notice.ts` |
+| `loginEmailMovedNotice` / `loginEmailVerification` | `members/account-email-notice.ts` (`access.ts` sólo los nombra en comentarios) |
 | `applicationAcceptedEmail` (es un ACUSE) | `mp/webhook-processor.ts` (`applyEntry`) |
 | `applicationReceivedEmail`, `applicationResumeEmail` | `(public)/asociate/actions.ts` |
 | `applicationRejectedEmail` | `admin/solicitudes/actions.ts` |
-| `paymentReminderEmail` | `applications/cron.ts` |
-| `feeReminderEmail` | `treasury/reminder.ts` |
-| `boardDigestEmail` | `admin/digest.ts` |
+| `paymentReminderEmail` (pausable) | `applications/cron.ts` |
+| `feeReminderEmail` (pausable) | `treasury/reminder.ts` |
+| `boardDigestEmail` (pausable) | `admin/digest.ts` |
 | `receiptEmail` | `treasury/receipt-email.ts` |
 | `paymentLinkEmail` | `admin/socios/[id]/link/actions.ts` |
 | `paymentRejectedEmail` | `mp/webhook-processor.ts` |
@@ -422,7 +455,7 @@ devuelve el cupo) y dedupe por `Notification` `fee_reminder` del `period` con st
 | `presentationRejectedEmail` | `admin/reempadronamiento/presentaciones/[id]/actions.ts` |
 | `withdrawalDeclaredEmail` | `reregistration/withdrawals.ts` |
 | `adminInvitationEmail` | `users/invitation.ts` |
-| `reportReceivedEmail`, `reportFiledEmail`, `reportBoardAlertEmail` | `reports/notify.ts` |
+| `reportReceivedEmail`, `reportFiledEmail`, `reportBoardAlertEmail` (esta última, pausable) | `reports/notify.ts` |
 
 `templates.ts` importa `PAYMENT_LINK_TTL_HOURS` de `mp/references.ts` y
 `PAYMENT_TYPE_LABELS` de `treasury/labels.ts` (módulos puros).
@@ -441,11 +474,12 @@ devuelve el cupo) y dedupe por `Notification` `fee_reminder` del `period` con st
   Escriben acá: `unmatched.record`, `closeInboxRow`; el resto es de tesorería.
 - `cron_runs` (`CronRun`): `job` ≤32, `ok` default false, `summary` Json, `error` ≤500.
 - `notifications` (`Notification`): `status` `sent|failed|…`, `error` ≤200,
-  `payloadSummary` ≤300, `period` Char(7). Sólo el mailer las escribe en esta área.
+  `payloadSummary` ≤300, `period` Char(7). Sólo el mailer las escribe en esta área. Un
+  correo pausado NO deja fila.
 - Lecturas/escrituras puntuales: `payments` (`mpPaymentId` unique, lectura de
   idempotencia), `applications` (`preapprovalId`, `mpPaymentIdEntry`, `entryAmount`,
   `status`, `remindedAt`), `members` (`autoDebit`, email, status), `audit_log`
-  (lectura de `payment_foreign`), `configuration` (ids de plan, `digest_recipients`).
+  (lectura de `payment_foreign`), `configuration` (ids de plan, `digest_recipients`, las cuatro `correo_pausado:*`).
 
 ## Frontera con tesorería (contrato exacto)
 
@@ -484,8 +518,9 @@ Lo que esta área llama de `src/lib/treasury`:
   `mp-references`, `mp-reason`, `mp-rejection-reasons`, `mp-subscription-status`,
   `mp-cancel-effect`; crons: `cron-auth`, `accrual-route`, `reminder-route`,
   `digest-route`, `applications-cron`, `applications-cron-route`, `admin-digest`,
-  `treasury-reminder`; correo: `email.test.ts` (plantillas), `allowlist-transport`,
-  `mail-batch-cap`; débito: `member-debit`, `debit-adhesion`, `mi-debito-actions`,
+  `treasury-reminder`; correo: `email.test.ts` (plantillas, la guarda de pausa del mailer y
+  que ninguna de las otras plantillas traiga `pauseKind`), `allowlist-transport`,
+  `mail-batch-cap`, `email-kinds`, `email-pauses`; débito: `member-debit`, `debit-adhesion`, `mi-debito-actions`,
   `members-withdraw-with-debits`, `subscription-cancel-action`,
   `subscriptions-actions-auth`, `fee-value-batch-action-auth`,
   `payment-link-actions-auth`, `member-pay-action`.
@@ -537,8 +572,12 @@ Lo que esta área llama de `src/lib/treasury`:
   del mutex `mp:{id}` (un solo proceso; ver `docs/03` antes de tocar `instances`).
 - El mutex del procesador y el de tesorería son de proceso: con dos instancias de PM2
   la barrera que queda es el unique de la base.
-- El bloqueo de `EMAIL_ALLOWLIST` lanza y no deja `Notification`: en producción (lista
-  puesta) casi todo correo "falla" así. No contarlo como error en contadores nuevos.
+- El bloqueo de `EMAIL_ALLOWLIST` lanza y no deja `Notification`: con la lista puesta casi
+  todo correo "falla" así. No contarlo como error en contadores nuevos. (Los contadores de
+  producción muestran que ahí no bloquea nada desde al menos el 30/09/2026: deducido de
+  las corridas, el `.env` no se leyó.) **La pausa sigue el mismo patrón** (tira
+  `EMAIL_PAUSED`, sin fila): un contador nuevo que mire los errores de un envío pausable
+  tiene que reconocerla con `isEmailPaused(e)` y contarla aparte.
 - Un cron que decide no actuar no escribe `CronRun`; agregar uno nuevo exige
   `CRON_JOBS`, `CRON_JOB_LIST` y el período esperado en `admin/health.ts`.
 - 524 de Cloudflare a los ~100 s no significa que la corrida no siguió: mirar `cron_runs`.
@@ -581,7 +620,9 @@ Lo que esta área llama de `src/lib/treasury`:
   `applicationReference()` (dos lugares).
 - `withdraw-with-debits.ts` l. 111 y `cancelar/actions.ts` l. 137 loguean
   `e.message` de Prisma crudo (no `codeOf`).
-- `noticeRejection` no distingue el bloqueo por allowlist: queda `outcome: "error"`.
+- `noticeRejection` no distingue el bloqueo por allowlist: queda `outcome: "error"`. Tampoco
+  `applications/cron.ts` lo distingue de un error (lo suma a `errors`: 207); sí distingue la
+  pausa.
 - En `emailReceipt` un bloqueo por allowlist vuelve como `reason:"error"` y no devuelve
   el cupo; con >50 recuperaciones en una corrida con la lista puesta se difieren
   recibos de más.

@@ -3,7 +3,7 @@ title: Seguridad, privacidad y calidad
 subtitle: Sesión, tokens, cupos, cabeceras, archivos, Ley 25.326, auditoría y tests
 series: Serie técnica — Documento 7 de 7
 docx: SIGeV-T7-Seguridad-privacidad-calidad
-version: 1.1
+version: 1.2
 date: 28/11/2026
 ---
 
@@ -441,9 +441,11 @@ La allowlist **envuelve el transporte de Nodemailer**, así que cubre wizard, pa
 cron por igual y una pantalla nueva no puede olvidarse de aplicarla. El bloqueo viaja
 como excepción con un código propio, y ese literal tiene una sola fuente: el mailer
 lo importa para decidir que ese fallo **no** escribe una fila fallida. No es un
-detalle: si contara, en producción —donde la allowlist está puesta— una sola corrida
+detalle: si contara, en un entorno con la allowlist puesta una sola corrida
 de devengo dejaría unas 160 filas rojas y la pantalla de salud nacería inservible. Un
-bloqueo no es un fallo, es el entorno de prueba andando. Y viaja como excepción y no
+bloqueo no es un fallo, es el entorno de prueba andando. (Los contadores de producción
+muestran que ahí no bloquea nada desde al menos el 30/09/2026: deducido de las corridas,
+el archivo de entorno no se leyó.) Y viaja como excepción y no
 como retorno silencioso porque los llamadores ya compensan un fallo de envío —queman
 el token, devuelven el cupo— y un bloqueo mudo escondería que la prueba no probó nada.
 
@@ -452,6 +454,15 @@ módulo: el procesador del webhook es un singleton de proceso y un contador glob
 habría dejado mudo después de 50 correos hasta el próximo reinicio. El cupo se
 devuelve cuando el envío termina sin correo, así que el tope cuenta correos *mandados*
 y no intentos, y un valor vacío o inválido cae al default de 50.
+
+La **pausa de correos** (Configuración → Avisos) es una segunda guarda del mismo tipo, y
+de un solo uso distinto: no protege a un tercero sino que le da al superadmin un
+interruptor. Va **antes** del transporte, en el mailer, y lanza un error con código
+propio (`EMAIL_PAUSED`) sin escribir fila alguna, para que no cuente como fallo ni como
+envío (una fila enviada acreditaría un correo que no salió). Sólo cuatro correos se
+pueden pausar; la clave sale de la plantilla, no del llamador, y si la lectura de la pausa
+falla el correo pausable **no sale**. El error no lleva la dirección del destinatario
+(Ley 25.326). Quién pausó y cuándo queda en auditoría (capítulo 9).
 
 ## 8.2 404 en vez de 403, y lo que queda abierto
 
@@ -524,10 +535,18 @@ desaparece de la pantalla sin que nada falle.
 | Mercado Pago | `unmatched_resolve`, `subscription_linked`, `subscription_cancelled`, `payment_foreign` |
 | Valores y exenciones | `fee_value_create`, `fee_value_applied`, `fee_exemption_create`, `fee_exemption_revoke` |
 | Contenido | `minute_create`, `news_publish`, `activity_create`, `institutional_document_create` |
-| Sistema | `config_update` (uno por clave cambiada), `holiday_create`, `notification_resent` |
+| Sistema | `config_update` (uno por clave cambiada), `email_pause`, `email_resume`, `holiday_create`, `notification_resent` |
 | Usuarios | `user_create`, `user_enable`, `user_disable`, `role_grant`, `role_revoke`, `admin_invitation_sent` |
 | Re-empadronamiento | `reregistration_call`, `presentation_validate`, `presentation_document_view`, `board_notice_post`, `reregistration_withdrawal`, `book_close` |
 | Webhook | `webhook_rejected_signature`, `webhook_legacy_ipn` |
+
+**`email_pause` y `email_resume`** los escribe la action que acciona el interruptor de
+Configuración → Avisos, que es **sólo de superadmin**. Llevan `entity: "configuration"`,
+la clave `correo_pausado:<kind>` como identificador y, en el detalle, `kind`, `from` y
+`to`. **`from` es el estado efectivo anterior**: sin fila en la base, el valor de fábrica,
+así que el primer "reanudar" de un recordatorio dice `from: true` y no un nulo que se
+leería como "no existía". Si el pedido no cambia nada (un doble clic, una pestaña vieja)
+la action no escribe la fila ni el asiento.
 
 Hay **no-asientos deliberados**, los tres con su porqué escrito al lado:
 
@@ -701,8 +720,10 @@ estricta tiene "un solo llamador" cuando hoy tiene tres.
   la menciona: sólo registra el puerto 2222 y el usuario root.
 - **Mantenimiento manual sin índice**: el host del túnel de desarrollo, los cuatro
   sniffers y los tres topes de lote, que cuentan cosas distintas.
-- **`EMAIL_ALLOWLIST` sigue definida en producción**: borrarla es un paso del
-  checklist de lanzamiento de `docs/07`.
+- **`EMAIL_ALLOWLIST`**: los contadores de producción muestran que no bloquea nada desde
+  al menos el 30/09/2026 (deducido de las corridas; el archivo de entorno no se leyó).
+  El punto del checklist de lanzamiento de `docs/07` queda como "confirmar que esté
+  borrada".
 
 **Dónde está en el código.** Nada de este capítulo vive en un solo archivo: los
 punteros son los de los capítulos 6 a 11, más `docs/09` (estado del servidor) y

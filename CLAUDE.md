@@ -281,8 +281,8 @@ sus propios mensajes ni su propio estado vacío**: usa estos componentes.
   + `error` con el **CÓDIGO** del fallo (nunca la dirección, Ley 25.326) se escribe
   en un solo lugar y cubre los doce call-sites de golpe. Y un bloqueo por
   `EMAIL_ALLOWLIST` **NO es un fallo**: es el entorno de prueba andando. Si contara,
-  en producción —donde la allowlist está puesta— una sola corrida dejaría ~160 filas
-  rojas y la pantalla de salud nacería inservible.
+  en un entorno con la allowlist puesta una sola corrida dejaría ~160 filas rojas y
+  la pantalla de salud nacería inservible. (En producción, los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el `.env` no se leyó).)
 - **El tope de correos es un presupuesto INYECTADO por corrida** (`MailBudget`), no
   un contador de módulo: el procesador del webhook es un singleton de proceso y un
   contador global lo habría dejado mudo después de 50 correos hasta el próximo
@@ -618,6 +618,46 @@ sus propios mensajes ni su propio estado vacío**: usa estos componentes.
   la búsqueda devuelve resultados, no qué universo. Contra MP, la pregunta
   siguiente después de "¿responde?" es "¿responde SÓLO lo nuestro?".
 
+## Patrones que estrenó la pausa de correos (28/11/2026)
+
+- **La clave de la pausa sale de la PLANTILLA, no del `NotificationType`.** Las
+  cuatro plantillas pausables (`feeReminderEmail`, `paymentReminderEmail`,
+  `boardDigestEmail`, `reportBoardAlertEmail`) devuelven su mensaje con `pauseKind` y
+  el mailer lo lee de ahí; `fee_reminder` es el tipo de la base de TRES correos
+  distintos (recordatorio mensual, recordatorio de solicitudes y el link de pago que
+  manda un admin), así que pausar por tipo habría apagado el botón del link. El
+  catálogo (`src/lib/email/kinds.ts`, módulo puro) es la única fuente de qué correos
+  hay y cuáles se pueden pausar (4 pausables + 22 siempre activos), y un test falla si
+  una plantilla exportada no figura: una plantilla nueva obliga a decidir en qué fila va.
+- **La guarda tira con código propio ANTES del transporte y no deja fila.** El mailer
+  lanza `EMAIL_PAUSED` sin escribir `sent` ni `failed` (una `sent` acreditaría un correo
+  que no salió; una `failed` pintaría de rojo Salud y dispararía el resumen). Tira en
+  vez de devolver "pausado" porque ningún llamador lee lo que devuelve el mailer:
+  uno que nadie actualizó falla hacia "error", nunca hacia "enviado". Cada llamador la
+  reconoce con `isEmailPaused(e)` y la cuenta aparte (`paused`), sin sumarla a
+  `errors`/`failed`. El predicado vive en `kinds.ts` y no en `@/lib/email`: dieciocho
+  pruebas mockean ese módulo entero. Si no se puede leer la pausa, el pausable no sale.
+- **Clave ausente = valor de fábrica, y reanudar escribe `false`.** `resolvePause` es
+  la ÚNICA función que decide (mailer, grilla y Salud): `true`/`false`, y una fila
+  ausente o con un valor que no es booleano cae a `pausedByDefault` del catálogo. Por
+  eso no hay migración ni siembra, y los dos recordatorios nacen pausados en una base
+  nueva igual que en producción. Borrar la fila los devolvería a pausados: por eso
+  reanudar escribe `false`. Misma lección que `coverageFloor`: la regla es una función
+  compartida, no una copia por camino.
+- **La grilla vive DENTRO del formulario de las 9 claves, así que no tiene ningún
+  control con `name` y tiene su propia action.** `updateConfigAction` escribe sus nueve
+  claves siempre y trata un campo ausente como vacío: un interruptor que viajara con
+  el formulario se reanudaría solo. Cada interruptor es un `<button type="button">`
+  que llama a `setEmailPauseAction` con un objeto. El cliente **traga el error de
+  redirección de Next** (`isRedirectError`): re-lanzarlo remonta el subárbol y el
+  operador pierde lo que tenía escrito sin guardar en el mismo formulario.
+- **Un correo pausado no se recupera y no deja rastro por persona.** Sin cola, sin fila
+  en `notifications`: lo único que queda es `paused` en el resumen de cada corrida y el
+  asiento `email_pause` / `email_resume`. Como la dedupe del recordatorio mensual mira
+  filas que la pausa no deja, `?force=1` después de reanudar manda el aviso del mes. Salud
+  lo muestra como una línea neutra (nunca `act` ni `review`): una pantalla no puede nacer
+  en rojo porque dos correos nazcan pausados.
+
 ## Flujo de trabajo con el operador (Mariano)
 
 - Claude Code trabaja **localmente en Windows**: escribe código, corre dev server, commitea.
@@ -638,15 +678,16 @@ sus propios mensajes ni su propio estado vacío**: usa estos componentes.
   `docs/09` y `docs/10` sobre staging es historia, no el estado actual.
   Desde el **22/08/2026** ese dominio corre con credenciales **productivas** de
   Mercado Pago (piloto real: el socio 306 se afilió por la web y su débito
-  funcionó) y con `EMAIL_ALLOWLIST` todavía definida — el sitio está publicado
-  pero nadie lo conoce.
+  funcionó); el sitio está publicado pero nadie lo conoce. De `EMAIL_ALLOWLIST`,
+  los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el `.env` no se leyó).
   **Nunca probar cobros en producción**: ahí la plata es de un vecino. El circuito
   de pagos se prueba en **sandbox local** (`docs/11` Parte J: cuenta de prueba
   propia + túnel; MP entrega las notificaciones solo, no hace falta simularlas) y
   lo único productivo es el piloto controlado: el débito mensual del 306 y un
   efectivo de Mariano.
-  Borrar `EMAIL_ALLOWLIST` sigue siendo un paso del checklist de lanzamiento de
-  `docs/07`, no algo que ocurra solo.
+  Confirmar que `EMAIL_ALLOWLIST` esté borrada sigue siendo un paso del checklist
+  de lanzamiento de `docs/07`, no algo que ocurra solo. Ojo: lo que hoy frena los dos
+  recordatorios no es la allowlist sino la **pausa por tipo** ("Patrones que estrenó la pausa de correos").
 
 ## Datos incluidos
 
@@ -685,7 +726,8 @@ BREVO_SMTP_KEY=***
 MAIL_FROM="Vecinal Ciudadela <notificaciones@vecinalciudadela.ar>"
 EMAIL_ALLOWLIST=a@b.com,c@d.com            # si está definida NINGÚN email sale
                                            # fuera de la lista. En producción NO
-                                           # se define (se borra al lanzar).
+                                           # tiene que estar definida (confirmar
+                                           # que esté borrada).
 UPLOADS_DIR=/var/sigev/uploads             # dev: ./uploads (gitignored)
 RECEIPTS_DIR=/var/sigev/recibos            # PDFs de recibos; dev: ./recibos
                                            # (gitignored). Lo respalda el backup nocturno

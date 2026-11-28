@@ -3,7 +3,7 @@ title: Visión y panorama
 subtitle: Qué es SIGeV, cómo está armado y en qué estado está
 series: Serie técnica — Documento 1 de 7
 docx: SIGeV-T1-Vision-y-panorama
-version: 1.1
+version: 1.2
 date: 28/11/2026
 ---
 
@@ -378,7 +378,7 @@ forma más rápida de confirmar el punto de partida.
 |---|---|---|
 | Oficialización del estatuto | La reforma del 15/08/2026 sigue sin aprobación del contralor | Externo |
 | Corregir motivos de baja | El script `scripts/fix-withdrawal-reasons.ts` no se corrió en el servidor | Operación |
-| Borrar la lista blanca de correo | Mientras esté definida, **ningún** aviso sale fuera de la lista | Operación, al lanzar |
+| Confirmar que la lista blanca de correo esté borrada | Los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el archivo de entorno no se leyó). Definida, **ningún** aviso sale fuera de la lista | Operación, al lanzar |
 | Cargar los destinatarios del resumen | Sin ellos, el resumen diario no se manda a nadie | Operación |
 | Encender el alta web | Está apagada por configuración | Operación, al lanzar |
 | Encender la llave de colaborador | La categoría es de la reforma; se prende el día de la oficialización | Operación |
