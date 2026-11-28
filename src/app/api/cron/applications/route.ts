@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     await audit({
       action: "applications_cron",
       entity: "application",
-      detail: { ...(partial ?? { reminded: 0, expired: 0, errors: 0 }), failed: true },
+      detail: { ...(partial ?? { reminded: 0, paused: 0, expired: 0, errors: 0 }), failed: true },
     });
     return Response.json({ error: "cron_failed" }, { status: 500 });
   }

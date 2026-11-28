@@ -24,6 +24,8 @@ import {
   makeApplicationsCron,
 } from "@/lib/applications/cron";
 import { audit } from "@/lib/audit";
+import { mailer } from "@/lib/email";
+import { emailPausedError } from "@/lib/email/kinds";
 import { prisma } from "@/lib/prisma";
 
 type MockedFn = ReturnType<typeof vi.fn>;
@@ -185,6 +187,33 @@ describe("makeApplicationsCron — recordatorio de pago", () => {
     expect(db.application.update).not.toHaveBeenCalled();
   });
 
+  // El recordatorio nace PAUSADO (spec 2026-11-28 §5.4): el mailer corta antes
+  // del transporte con `EMAIL_PAUSED`. Es una decisión del superadmin, no una
+  // rotura: la corrida cierra en verde, sin sellar nada y sin tocar el enlace
+  // que el vecino ya tenía, para que al reanudar la solicitud siga en la
+  // consulta y reciba su recordatorio. El error sale de `emailPausedError` y no
+  // de un objeto armado a mano, así el test sigue al código real del mailer.
+  it("recordatorio pausado: no sella remindedAt, no persiste el enlace y no es un error", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const send = vi.fn(async () => {
+      throw emailPausedError("application_payment_reminder");
+    });
+    const { cron, db, tokens } = build({
+      db: makeDb({ toRemind: [row({ id: 9 }), row({ id: 10, email: "otra@example.com" })] }),
+      send,
+    });
+
+    const result = await cron.run();
+
+    // Las DOS solicitudes se cuentan: una pausa no corta el barrido.
+    expect(result).toEqual({ reminded: 0, paused: 2, expired: 0, errors: 0 });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(tokens.commitResumeToken).not.toHaveBeenCalled();
+    expect(db.application.update).not.toHaveBeenCalled();
+    // Pausar no es un incidente: ni una línea de error en el log del cron.
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("si el correo salió y falla el sellado, el log NO dice que falló el recordatorio", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const tokens = makeTokens();
@@ -233,7 +262,7 @@ describe("makeApplicationsCron — expiración", () => {
 
     const result = await cron.run();
 
-    expect(result).toEqual({ reminded: 0, expired: 2, errors: 0 });
+    expect(result).toEqual({ reminded: 0, paused: 0, expired: 2, errors: 0 });
     // El UPDATE es condicional por estado: si un webhook la aprobó en el medio,
     // gana el webhook.
     expect(db.application.updateMany).toHaveBeenCalledWith({
@@ -305,7 +334,7 @@ describe("makeApplicationsCron — expiración", () => {
 
     const result = await cron.run();
 
-    expect(result).toEqual({ reminded: 0, expired: 0, errors: 0 });
+    expect(result).toEqual({ reminded: 0, paused: 0, expired: 0, errors: 0 });
     expect(send).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
     expect(db.application.update).not.toHaveBeenCalled();
@@ -356,13 +385,13 @@ describe("POST /api/cron/applications", () => {
     const res = await POST(request(`Bearer ${SECRET}`));
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reminded: 0, expired: 0, errors: 0 });
+    expect(await res.json()).toEqual({ reminded: 0, paused: 0, expired: 0, errors: 0 });
     expect(findMany).toHaveBeenCalled();
     expect(auditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "applications_cron",
         entity: "application",
-        detail: { reminded: 0, expired: 0, errors: 0 },
+        detail: { reminded: 0, paused: 0, expired: 0, errors: 0 },
       }),
     );
   });
@@ -389,7 +418,27 @@ describe("POST /api/cron/applications", () => {
       expect.objectContaining({
         action: "applications_cron",
         entity: "application",
-        detail: { reminded: 1, expired: 0, errors: 0, failed: true },
+        detail: { reminded: 1, paused: 0, expired: 0, errors: 0, failed: true },
+      }),
+    );
+  });
+
+  // El parcial lleva `paused`: si el paso 2 explota, los recordatorios que el
+  // paso 1 NO mandó por la pausa también tienen que quedar asentados.
+  it("si el paso 2 explota, lo pausado en el paso 1 viaja en el asiento", async () => {
+    const send = vi.mocked(mailer.sendToApplication);
+    send.mockRejectedValueOnce(emailPausedError("application_payment_reminder"));
+    findMany
+      .mockResolvedValueOnce([{ id: 5, email: "vecino@example.com" }]) // paso 1
+      .mockRejectedValueOnce(new Error("la base se cayó")); // paso 2
+
+    const res = await POST(request(`Bearer ${SECRET}`));
+
+    expect(res.status).toBe(500);
+    expect(auditMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "applications_cron",
+        detail: { reminded: 0, paused: 1, expired: 0, errors: 0, failed: true },
       }),
     );
   });

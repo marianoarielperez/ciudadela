@@ -5,6 +5,7 @@
 import type { ApplicationStatus, PrismaClient } from "@/generated/prisma/client";
 import { applicationService } from "@/lib/applications/service";
 import { mailer } from "@/lib/email";
+import { isEmailPaused } from "@/lib/email/kinds";
 import { paymentReminderEmail } from "@/lib/email/templates";
 import { mpErrorLog } from "@/lib/mp/error-log";
 import { mpGateway, type MpGateway } from "@/lib/mp/gateway";
@@ -36,7 +37,10 @@ type Deps = {
   now?: () => Date;
 };
 
-export type ApplicationsCronResult = { reminded: number; expired: number; errors: number };
+/** `paused`: recordatorios que NO salieron porque el correo está pausado
+ *  (Configuración → Avisos; spec 2026-11-28 §5.4). No son errores: pausar es una
+ *  decisión del superadmin, y `application_payment_reminder` nace pausado. */
+export type ApplicationsCronResult = { reminded: number; paused: number; expired: number; errors: number };
 
 /** Fallo de una CONSULTA ENTERA (los fallos por solicitud se cuentan en
  *  `errors` y no llegan acá). Arrastra lo que la corrida alcanzó a hacer: si el
@@ -69,6 +73,7 @@ export function makeApplicationsCron(deps: Deps) {
   return {
     async run(): Promise<ApplicationsCronResult> {
       let reminded = 0;
+      let paused = 0;
       let expired = 0;
       let errors = 0;
       const t = now();
@@ -133,6 +138,19 @@ export function makeApplicationsCron(deps: Deps) {
             await deps.db.application.update({ where: { id: app.id }, data: { remindedAt: t } });
             reminded++;
           } catch (e) {
+            // La pausa no es un fallo (spec 2026-11-28 §5.4): la decide el
+            // superadmin en Configuración → Avisos, y este recordatorio nace
+            // pausado, así que contarla como error dejaría la corrida diaria en
+            // 207 y /admin/salud en rojo por algo que alguien eligió. El mailer
+            // corta ANTES del transporte, o sea antes de que el correo salga:
+            // `commitResumeToken` y el sello `remindedAt` ya no corren (el enlace
+            // que el vecino tenía sigue vivo), y `remindedAt: null` deja a la
+            // solicitud en la consulta de mañana, así que al reanudar recibe su
+            // recordatorio mientras siga en la ventana de 3 a 7 días.
+            if (!sent && isEmailPaused(e)) {
+              paused++;
+              continue;
+            }
             errors++;
             console.error(
               sent
@@ -190,10 +208,10 @@ export function makeApplicationsCron(deps: Deps) {
         // recordatorios REALES antes de que el paso 2 explotara: el error se
         // propaga (la ruta contesta 500) pero se lleva puesto lo que la corrida
         // alcanzó a hacer, para que el asiento no se pierda.
-        throw new ApplicationsCronFailure({ reminded, expired, errors }, e);
+        throw new ApplicationsCronFailure({ reminded, paused, expired, errors }, e);
       }
 
-      return { reminded, expired, errors };
+      return { reminded, paused, expired, errors };
     },
   };
 }

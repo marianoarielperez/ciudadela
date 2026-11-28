@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 // ejercita acá es la factory, con dobles inyectados.
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import { hasNews, makeDigestCron, previousCivilDayRangeUtc, type DigestData } from "@/lib/admin/digest";
+import { emailPausedError } from "@/lib/email/kinds";
 import { ALLOWLIST_BLOCK_CODE } from "@/lib/email/transport";
 
 const NOW = new Date("2026-09-15T10:30:00Z"); // 07:30 AR del 15/09
@@ -173,5 +174,29 @@ describe("digest cron", () => {
     const { cron } = build({ applications: 1, recipients: "a@b.com, c@d.com", send });
     const s = await cron.send(await cron.collect());
     expect(s).toMatchObject({ sent: 1, allowlistBlocked: 1, failed: 0, errors: [] });
+  });
+
+  // El resumen pausado desde Configuración → Avisos (spec 2026-11-28 §5.4) es
+  // una decisión, no una rotura. Como `board_digest` no abre `CronRun` hasta que
+  // hay algo que contar, contarlo como `failed` pintaría de rojo /admin/salud la
+  // primera noche con novedades después de pausarlo. Sin `refund`: el digest no
+  // lleva `MailBudget`. El error sale de `emailPausedError`, el del mailer real.
+  it("resumen pausado: cuenta paused por destinatario y no failed", async () => {
+    const send = vi.fn(async () => { throw emailPausedError("board_digest"); });
+    const { cron } = build({ applications: 1, recipients: "a@b.com, c@d.com", send });
+    const s = await cron.send(await cron.collect());
+    expect(s).toMatchObject({ recipients: 2, sent: 0, paused: 2, failed: 0, errors: [] });
+    // Los dos destinatarios se intentaron: la pausa no corta el recorrido.
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("una pausa no se confunde con el bloqueo de la allowlist: cada una va a su contador", async () => {
+    const send = vi.fn()
+      .mockRejectedValueOnce(emailPausedError("board_digest"))
+      .mockRejectedValueOnce(Object.assign(new Error("bloqueado"), { code: ALLOWLIST_BLOCK_CODE }))
+      .mockResolvedValueOnce({ messageId: "id" });
+    const { cron } = build({ applications: 1, recipients: "a@b.com, c@d.com, e@f.com", send });
+    const s = await cron.send(await cron.collect());
+    expect(s).toMatchObject({ sent: 1, paused: 1, allowlistBlocked: 1, failed: 0, errors: [] });
   });
 });

@@ -1,10 +1,12 @@
 // Correos de un reporte (spec §9). Best-effort, DESPUÉS del commit: un SMTP
 // caído no puede convertir "tu reporte entró" en "no pudimos recibirlo". Se
 // loguea el CÓDIGO del fallo, nunca la dirección (Ley 25.326). Un bloqueo por
-// EMAIL_ALLOWLIST no es un fallo y se cuenta como no enviado sin ruido.
+// EMAIL_ALLOWLIST no es un fallo y se cuenta como no enviado sin ruido; la
+// alerta a la Comisión pausada desde Configuración → Avisos, tampoco.
 import type { PrismaClient } from "@/generated/prisma/client";
 import { CONFIG_KEYS, configReader } from "@/lib/config";
 import { mailer } from "@/lib/email";
+import { isEmailPaused } from "@/lib/email/kinds";
 import { reportBoardAlertEmail, reportFiledEmail, reportReceivedEmail } from "@/lib/email/templates";
 import { ALLOWLIST_BLOCK_CODE } from "@/lib/email/transport";
 import { prisma } from "@/lib/prisma";
@@ -105,6 +107,12 @@ export function makeReportNotifier(deps: {
           out.sent++;
         } catch (e) {
           if (codeOf(e) === ALLOWLIST_BLOCK_CODE) continue;
+          // Tampoco es un fallo la alerta pausada (spec 2026-11-28 §5.4): la
+          // decide el superadmin en Configuración → Avisos, y un reporte nuevo
+          // no puede dejar una línea roja en el log por cada destinatario. Sin
+          // contador propio: el spec no la cuenta en ningún lado (no hay corrida
+          // que la muestre) y el retorno sigue siendo `{ sent, failed }`.
+          if (isEmailPaused(e)) continue;
           out.failed++;
           console.error("[reports] falló la alerta a la Comisión", reportId, "code:", codeOf(e));
         }

@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import type { mailer } from "@/lib/email";
+import { emailPausedError } from "@/lib/email/kinds";
 import { ALLOWLIST_BLOCK_CODE } from "@/lib/email/transport";
 import { makeReportNotifier } from "@/lib/reports/notify";
 
@@ -115,6 +116,20 @@ describe("sendBoardAlert", () => {
     send.mockRejectedValue(Object.assign(new Error("blocked"), { code: ALLOWLIST_BLOCK_CODE }));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await notifier.sendBoardAlert(14, ["a@b.com", "c@d.com"])).toEqual({ sent: 0, failed: 0 });
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+  // La alerta se puede pausar desde Configuración → Avisos (spec 2026-11-28
+  // §5.4), y una pausa es una decisión, no un fallo: no suma a `failed` y no deja
+  // una línea roja en el log por cada reporte. El spec no la cuenta en ningún
+  // lado (no hay `CronRun` que la muestre), así que la forma del retorno no cambia.
+  it("alerta pausada: no cuenta como fallida", async () => {
+    const { notifier, send } = build();
+    send.mockRejectedValue(emailPausedError("report_board_alert"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await notifier.sendBoardAlert(14, ["a@b.com", "c@d.com"])).toEqual({ sent: 0, failed: 0 });
+    // Los dos destinatarios se intentaron y ninguno dejó ruido en el log.
+    expect(send).toHaveBeenCalledTimes(2);
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });

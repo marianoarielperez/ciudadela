@@ -23,6 +23,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { CONFIG_KEYS, configReader, parseRecipients } from "@/lib/config";
 import { mailer } from "@/lib/email";
+import { isEmailPaused } from "@/lib/email/kinds";
 import { ALLOWLIST_BLOCK_CODE } from "@/lib/email/transport";
 import { boardDigestEmail } from "@/lib/email/templates";
 import { formatDateAR } from "@/lib/format";
@@ -99,6 +100,10 @@ export type DigestSendSummary = {
    *  `send()`. Contarlos aparte es lo que evita que la pantalla de salud arranque
    *  en rojo mientras la lista siga puesta. */
   allowlistBlocked: number;
+  /** No salieron porque el resumen está pausado (Configuración → Avisos; spec
+   *  2026-11-28 §5.4), uno por destinatario. Tampoco son `failed`: pausar es una
+   *  decisión, no una rotura, y la corrida cierra en verde. */
+  paused: number;
   failed: number; errors: string[];
 };
 
@@ -177,7 +182,7 @@ export function makeDigestCron(deps: Deps) {
     async send(data: DigestData): Promise<DigestSendSummary> {
       const to = parseRecipients(await deps.config.getString(CONFIG_KEYS.digestRecipients));
       const s: DigestSendSummary = {
-        day: data.label, recipients: to.length, sent: 0, allowlistBlocked: 0, failed: 0, errors: [],
+        day: data.label, recipients: to.length, sent: 0, allowlistBlocked: 0, paused: 0, failed: 0, errors: [],
       };
       // Sin destinatarios cargados no hay a quién mandarle, y eso NO es un fallo
       // técnico: la corrida cierra en verde con `sent: 0`. Es el estado del día
@@ -203,6 +208,11 @@ export function makeDigestCron(deps: Deps) {
           // diseño: un rojo que no se apaga hasta que se borre la variable, y
           // que además queda pegado hasta la próxima corrida con novedades.
           if (codeOf(e) === ALLOWLIST_BLOCK_CODE) { s.allowlistBlocked++; continue; }
+          // La pausa tampoco (spec 2026-11-28 §5.4): la decide el superadmin, y
+          // contarla como `failed` cerraría la corrida en `ok: false` la primera
+          // noche con novedades después de pausar el resumen. El mailer corta
+          // antes del transporte y sin escribir fila.
+          if (isEmailPaused(e)) { s.paused++; continue; }
           s.failed++;
           // El CÓDIGO, nunca la dirección: este summary va a `CronRun.summary` y
           // al asiento de auditoría (docs/08).
