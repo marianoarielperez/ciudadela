@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **Proceso:** `docs/proceso-de-trabajo.md`. Cada tarea: prueba en rojo, código, revisión con Opus, correcciones, revisión otra vez hasta limpia. Avance en `.superpowers/sdd/2026-11-28-pausa-correos/progress.md`. **Commit y push de la rama después de cada tarea.** Tarea sensible: esfuerzo `xhigh`.
-- **Antes de la Task 1 (al recibir el turno de código):** `git fetch`, unir `origin/main` a la rama, releer lo que cambió (`docs/10`, scripts de despliegue, crontab, `docs/proceso-de-trabajo.md`) y ajustar este plan. Tomar la línea de base: `npm test` en `main` con su conteo. Si el crontab quedó en un archivo del repo, la Task 1 suma la prueba que ata sus horas al catálogo.
+- **Turno recibido el 28/11/2026.** `origin/main` (`32d6daa`, con la mudanza) ya está unido a la rama (`65ddf62`). Despliegue nuevo: `docs/infra/runbook.md` 4.1, como el usuario `sigev`; rige "Despliegue sin esperar a Mariano" de `docs/proceso-de-trabajo.md`, pero **unir y desplegar esperan el aviso de la coordinadora** (después de la primera noche de la mudanza). El crontab vive en `deploy/cron/sigev.crontab`: la Task 1 ata sus horas al catálogo. `package-lock.json` no cambió.
 - **Plata:** en `src/lib/treasury` cambia **solo** `reminder.ts`. En `src/lib/mp` y en `prisma/`: **nada**. Se audita con `git diff --stat` en la Task 9.
 - **Sin migración, sin variables de entorno nuevas, sin tocar el crontab.**
 - **Next.js de este repo no es el conocido:** leer la guía de `node_modules/next/dist/docs/` antes de escribir una action o un componente (`AGENTS.md`).
@@ -75,6 +75,8 @@ export function emailPausedError(kind: PausableEmailKind): Error & { code: strin
 export function isEmailPaused(e: unknown): boolean;              // e?.code === EMAIL_PAUSED_CODE
 ```
 
+Cada `PausableEmail` lleva además `cronJob: "reminder" | "applications" | "digest" | null` (`null` para la alerta de reportes) y `cronTime: "HH:MM" | null`, que es la hora que `when` dice.
+
 `pauses.ts`:
 
 ```ts
@@ -117,6 +119,21 @@ it("isEmailPaused reconoce sólo el código propio", () => {
   expect(isEmailPaused(emailPausedError("fee_reminder"))).toBe(true);
   expect(isEmailPaused(Object.assign(new Error("x"), { code: "EMAIL_ALLOWLIST" }))).toBe(false);
   expect(isEmailPaused(null)).toBe(false);
+});
+```
+
+Y la que ata el catálogo al crontab del repo:
+
+```ts
+it("la hora de cada correo de cron es la de deploy/cron/sigev.crontab", () => {
+  const tab = readFileSync("deploy/cron/sigev.crontab", "utf8");
+  for (const e of PAUSABLE_EMAILS.filter((x) => x.cronJob)) {
+    const line = tab.split("
+").find((l) => l.includes(`/api/cron/${e.cronJob} `))!;
+    const [min, hour] = line.trim().split(/\s+/);
+    expect(`${hour.padStart(2, "0")}:${min.padStart(2, "0")}`).toBe(e.cronTime);
+    expect(e.when).toContain(e.cronTime!);
+  }
 });
 ```
 
@@ -481,7 +498,7 @@ Sin pausa, los dos textos quedan como hoy. La lista no cambia. Si la lectura de 
 **Modelo:** documentación con Sonnet `high`; revisión de toda la rama con **Fable en `high`** (rama sensible); correcciones con Opus `xhigh`.
 
 **Files:**
-- Modify: `docs/manuales/usuario/M1-manual-del-operador.md` (§12, Configuración, Salud), `docs/manuales/tecnica/T3-…` (§3, §6, §8), `T5-…` (§8.1, §9), `T7-…` (§9), `docs/mapa/2-…`, `6-…`, `9-…` y `README.md` del mapa, `docs/05-flujos-funcionales.md` §9, `docs/11-…` Parte H, `CLAUDE.md`
+- Modify: `docs/manuales/usuario/M1-manual-del-operador.md` (§12, Configuración, Salud), `docs/manuales/tecnica/T3-…` (§3, §6, §8), `T5-…` (§8.1, §9), `T7-…` (§9), `docs/mapa/2-…`, `6-…`, `9-…` y `README.md` del mapa, `docs/05-flujos-funcionales.md` §9, `docs/11-…` (escotillas de los crons), `docs/infra/runbook.md` (si nombra qué dice la corrida del recordatorio), `CLAUDE.md`
 - Create: captura de la pestaña Avisos en `docs/manuales/img/m1/` y su entrada en `scripts/docs/capture-plan.ts`; `.superpowers/sdd/2026-11-28-pausa-correos/verificacion.md`
 
 - [ ] **Step 1: Manuales y mapas.** Qué correos se pueden pausar y cómo; que los recordatorios nacen pausados; qué dice cada corrida (`paused`); los asientos `email_pause` / `email_resume`; la tabla de claves de `Configuration` con "si falta"; que `?force=1` después de reanudar manda el recordatorio. Corregir los dos hallazgos de la spec §10 (lista blanca; emisor de `loginEmail*` en el mapa 6). Captura con datos inventados (`docs/manuales/img/SIEMBRA.md`), `npm run docs:build`. Markdown, PNG y Word en el mismo commit.
@@ -494,7 +511,7 @@ Sin pausa, los dos textos quedan como hoy. La lista no cambia. Si la lectura de 
   - `npm run test:integration` (con el turno)
   - `npm run build`
   - `git diff --stat main...HEAD` contra la lista de archivos de la spec §12; `git diff --stat main...HEAD -- src/lib/treasury src/lib/mp prisma` muestra **solo** `src/lib/treasury/reminder.ts`
-  - En el navegador, base local: los estados de las Tasks 6, 7 y 8, y una corrida local de cada cron con `curl` (`docs/11` Parte H): `reminder` con `?force=1` da 200 con `sent: 0` y `paused` > 0 sin escribir filas en `notifications`; reanudado, la misma corrida manda (transporte de consola o las dos direcciones de prueba); `applications` da 200 con `paused`
+  - En el navegador, base local: los estados de las Tasks 6, 7 y 8, y una corrida local de cada cron con `curl` (`docs/infra/runbook.md` y `docs/11`): `reminder` con `?force=1` da 200 con `sent: 0` y `paused` > 0 sin escribir filas en `notifications`; reanudado, la misma corrida manda (transporte de consola o las dos direcciones de prueba); `applications` da 200 con `paused`
   - Las cinco líneas de "Review Focus", cada una con su prueba nombrada
 - [ ] **Step 5: Informe** en `.superpowers/sdd/2026-11-28-pausa-correos/verificacion.md`: cada punto con su resultado real, incluidos los que fallaron.
 - [ ] **Step 6: Commit y push.** Avisar a la coordinadora con el commit. Sigue el paso 7 del proceso (unir, Freno 2, desplegar, comprobar en producción en solo lectura, bitácora, "Prioridad actual").
