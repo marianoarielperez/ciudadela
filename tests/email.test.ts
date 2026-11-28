@@ -808,17 +808,17 @@ describe("makeMailer: el fallo deja rastro", () => {
 // /admin/salud y dispara el resumen diario— ni una `sent`, que acreditaría
 // como fehaciente un correo que nunca salió.
 describe("makeMailer: pausa por tipo", () => {
-  const paused = { isPaused: vi.fn(async () => true) };
-  const active = { isPaused: vi.fn(async () => false) };
+  // Un lector nuevo por prueba: así ninguna hereda las llamadas de otra.
+  const pausedReader = () => ({ isPaused: vi.fn(async () => true) });
+  const activeReader = () => ({ isPaused: vi.fn(async () => false) });
   const msg = { subject: "s", text: "t", html: "<p>t</p>" };
 
   afterEach(() => {
-    paused.isPaused.mockClear();
-    active.isPaused.mockClear();
     vi.restoreAllMocks();
   });
 
   it("pausado: no toca el transporte, no escribe ninguna fila y lanza EMAIL_PAUSED", async () => {
+    const paused = pausedReader();
     const send = vi.fn(async () => ({ messageId: "m" }));
     const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
     // Una pausa no es un error de nadie: no se loguea (y nunca con la dirección).
@@ -843,6 +843,7 @@ describe("makeMailer: pausa por tipo", () => {
   });
 
   it("activo: manda, y pauseKind no llega al transporte", async () => {
+    const active = activeReader();
     const send = vi.fn<MailTransport["send"]>(async () => ({ messageId: "m" }));
     const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
     const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses: active });
@@ -898,7 +899,7 @@ describe("makeMailer: pausa por tipo", () => {
   it("la guarda cubre las tres puertas del mailer: socio, solicitud y reporte", async () => {
     const send = vi.fn(async () => ({ messageId: "m" }));
     const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
-    const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses: paused });
+    const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses: pausedReader() });
 
     await expect(
       m.sendToApplication({

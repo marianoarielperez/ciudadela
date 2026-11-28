@@ -62,42 +62,6 @@ describe("el catálogo de correos", () => {
     expect(cataloged).toEqual(exported);
   });
 
-  // La clave de la pausa sale de la PLANTILLA (spec §4): quien mande uno de
-  // estos correos desde cualquier lugar queda cubierto sin declarar nada. Y
-  // ningún otro la trae: el link de pago se registra como `fee_reminder` en la
-  // base igual que el recordatorio, y pausar el recordatorio no puede frenar el
-  // botón que aprieta un operador.
-  it("sólo las cuatro plantillas pausables marcan pauseKind", () => {
-    const at = new Date("2026-11-27T15:00:00.000Z");
-    expect(
-      templates.feeReminderEmail({ name: "Ana", period: "2026-11", amount: 6000, arrears: 0, debt: 0 }).pauseKind,
-    ).toBe("fee_reminder");
-    expect(templates.paymentReminderEmail({ url: "https://x/asociate/retomar/t" }).pauseKind)
-      .toBe("application_payment_reminder");
-    expect(
-      templates.boardDigestEmail({
-        label: "27/11/2026", payments: [], paymentsCount: 0, paymentsTotal: 0, applications: 1,
-        inboxNew: 0, notificationsFailed: 0, cronFailures: [], webhookErrors: 0,
-        reportsReceived: 0, reportsClaims: 0, reportsInitiatives: 0, reportsPending: 0,
-      }).pauseKind,
-    ).toBe("board_digest");
-    expect(
-      templates.reportBoardAlertEmail({
-        number: 1, kind: "claim", categoryLabel: "Alumbrado", subtypeLabel: null, street: null,
-        description: "x", panelUrl: "https://x/admin",
-        reporter: { name: null, dni: null, phone: null, email: null, anonymous: false },
-      }).pauseKind,
-    ).toBe("report_board_alert");
-
-    for (const m of [
-      templates.receiptEmail({ name: "Ana", number: "2026-00001", concept: "Cuota social", amount: 6000 }),
-      templates.verificationEmail({ url: "https://x/verificar/t" }),
-      templates.paymentLinkEmail({ name: "Ana", count: 1, amount: 6000, url: "https://mpago.la/x", expiresAt: at }),
-    ]) {
-      expect(m).not.toHaveProperty("pauseKind");
-    }
-  });
-
   it("cada correo de cron tiene su hora; la alerta de reportes, ninguna", () => {
     for (const e of PAUSABLE_EMAILS) {
       if (e.kind === "report_board_alert") {
@@ -120,6 +84,95 @@ describe("el catálogo de correos", () => {
       const [min, hour] = line.trim().split(/\s+/);
       expect(`${hour.padStart(2, "0")}:${min.padStart(2, "0")}`).toBe(e.cronTime);
       expect(e.when).toContain(e.cronTime!);
+    }
+  });
+});
+
+// La clave de la pausa sale de la PLANTILLA (spec §4): quien mande uno de estos
+// correos desde cualquier lugar queda cubierto sin declarar nada. Por eso mismo
+// `pauseKind` es opcional en `Rendered`, y una plantilla siempre activa podría
+// ganarlo sin que el compilador diga nada: una convocatoria del Art. 9° bis
+// pausable es un plazo que deja de correr. Estas dos tablas llaman a TODAS las
+// plantillas del catálogo con argumentos mínimos, y cada tabla está atada a su
+// lista del catálogo: una plantilla nueva obliga a sumarla acá.
+describe("qué plantilla marca pauseKind", () => {
+  const AT = new Date("2026-11-27T15:00:00.000Z");
+  const LINK = "https://x/t";
+
+  const PAUSABLE_CALLS: Record<string, () => { pauseKind?: unknown }> = {
+    feeReminderEmail: () =>
+      templates.feeReminderEmail({ name: "Ana", period: "2026-11", amount: 6000, arrears: 0, debt: 0 }),
+    paymentReminderEmail: () => templates.paymentReminderEmail({ url: LINK }),
+    boardDigestEmail: () =>
+      templates.boardDigestEmail({
+        label: "27/11/2026", payments: [], paymentsCount: 0, paymentsTotal: 0, applications: 1,
+        inboxNew: 0, notificationsFailed: 0, cronFailures: [], webhookErrors: 0,
+        reportsReceived: 0, reportsClaims: 0, reportsInitiatives: 0, reportsPending: 0,
+      }),
+    reportBoardAlertEmail: () =>
+      templates.reportBoardAlertEmail({
+        number: 1, kind: "claim", categoryLabel: "Alumbrado", subtypeLabel: null, street: null,
+        description: "x", panelUrl: LINK,
+        reporter: { name: null, dni: null, phone: null, email: null, anonymous: false },
+      }),
+  };
+
+  // Dos devuelven `{ message, summary }` en vez del mensaje suelto
+  // (`memberRequestDecided`, `loginEmailVerification`): ahí se mira el sobre y
+  // el mensaje.
+  const ALWAYS_ON_CALLS: Record<string, () => object> = {
+    // Comprobantes y avisos a vecinos y socios.
+    receiptEmail: () => templates.receiptEmail({ name: "Ana", number: "2026-00001", concept: "Cuota social", amount: 6000 }),
+    paymentRejectedEmail: () => templates.paymentRejectedEmail({ name: "Ana", amount: 6000, reason: "x" }),
+    // El link de pago se registra en la base como `fee_reminder`, igual que el
+    // recordatorio: pausar el recordatorio no puede frenar el botón que aprieta
+    // un operador (spec §3).
+    paymentLinkEmail: () => templates.paymentLinkEmail({ name: "Ana", count: 1, amount: 6000, url: LINK, expiresAt: AT }),
+    applicationReceivedEmail: () => templates.applicationReceivedEmail({ name: "Ana" }),
+    applicationAcceptedEmail: () => templates.applicationAcceptedEmail({ name: "Ana" }),
+    applicationRejectedEmail: () => templates.applicationRejectedEmail({ entryFeeRetained: false }),
+    memberRequestDecided: () => templates.memberRequestDecided({ type: "withdrawal", accepted: true }),
+    reportReceivedEmail: () =>
+      templates.reportReceivedEmail({ number: 1, kind: "claim", categoryLabel: "Alumbrado", contactEmail: null }),
+    reportFiledEmail: () =>
+      templates.reportFiledEmail({ number: 1, kind: "claim", agencyLabel: null, filedAt: AT, reference: null }),
+    // Ingreso y seguridad.
+    verificationEmail: () => templates.verificationEmail({ url: LINK }),
+    invitationEmail: () => templates.invitationEmail({ name: "Ana", url: LINK }),
+    passwordResetEmail: () => templates.passwordResetEmail({ url: LINK }),
+    loginEmailVerification: () => templates.loginEmailVerification({ baseUrl: "https://x", token: "t" }),
+    loginEmailMovedNotice: () => templates.loginEmailMovedNotice(),
+    applicationResumeEmail: () => templates.applicationResumeEmail({ url: LINK }),
+    adminInvitationEmail: () => templates.adminInvitationEmail({ url: LINK }),
+    // Re-empadronamiento y bajas.
+    reregistrationCallEmail: () => templates.reregistrationCallEmail({ url: LINK, firstEndsAt: AT }),
+    reregistrationSecondEmail: () => templates.reregistrationSecondEmail({ url: LINK, secondEndsAt: AT }),
+    presentationReceivedEmail: () => templates.presentationReceivedEmail({ url: LINK, submittedAt: AT }),
+    presentationObservedEmail: () => templates.presentationObservedEmail({ url: LINK }),
+    presentationRejectedEmail: () => templates.presentationRejectedEmail({}),
+    withdrawalDeclaredEmail: () =>
+      templates.withdrawalDeclaredEmail({ appealUntil: AT, notified: { first: true, second: true } }),
+  };
+
+  it("las dos tablas cubren el catálogo entero, cada una su lista", () => {
+    expect(Object.keys(PAUSABLE_CALLS).sort()).toEqual(PAUSABLE_EMAILS.map((e) => e.template).sort());
+    expect(Object.keys(ALWAYS_ON_CALLS).sort()).toEqual(
+      ALWAYS_ON_EMAIL_GROUPS.flatMap((g) => g.emails.map((e) => e.template)).sort(),
+    );
+  });
+
+  it("cada una de las cuatro pausables trae exactamente su propia clave", () => {
+    for (const e of PAUSABLE_EMAILS) {
+      expect(PAUSABLE_CALLS[e.template]().pauseKind, e.template).toBe(e.kind);
+    }
+  });
+
+  it("ninguna de las 22 siempre activas trae pauseKind", () => {
+    for (const [name, call] of Object.entries(ALWAYS_ON_CALLS)) {
+      const r = call();
+      // `toHaveProperty` también ve un `pauseKind: undefined` escrito a mano.
+      expect(r, name).not.toHaveProperty("pauseKind");
+      if ("message" in r) expect(r.message, `${name}.message`).not.toHaveProperty("pauseKind");
     }
   });
 });
