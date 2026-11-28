@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
-  BackupPanel, CronsPanel, FailedNoticesPanel, HealthVerdict, MoneyPanel, MpPanel, PendingReceiptsPanel,
-  StuckAccessPanel, type ResendRenderer,
+  BackupPanel, CronsPanel, FailedNoticesPanel, HealthVerdict, MoneyPanel, MpPanel, PausedEmailsNotice,
+  PendingReceiptsPanel, StuckAccessPanel, type ResendRenderer,
 } from "@/components/admin/health-panels";
 import { CRON_EXPECTATION, INVITE_FRESH_HOURS, type CronHealth, type CronState, type HealthSnapshot, type PendingReceiptState } from "@/lib/admin/health";
 import { healthAlerts } from "@/lib/admin/health-alerts";
@@ -63,6 +64,9 @@ function snapshot(over: Partial<HealthSnapshot> = {}): HealthSnapshot {
     // §7.3: nadie a mitad del canje del enlace de invitación. El fixture base
     // declara el sistema sano; los casos con gente trabada están más abajo.
     stuckAccess: [],
+    // Ningún correo pausado: los textos de "salió todo" quedan como siempre. Los
+    // casos con pausas están en su propio describe.
+    pausedEmails: [],
     ...over,
   };
 }
@@ -269,7 +273,7 @@ describe("healthAlerts: quedarse con un solo superadmin que pueda entrar", () =>
 
   it("el veredicto lo pinta en rojo y lo enlaza a Usuarios", () => {
     const html = render(createElement(HealthVerdict, {
-      alerts: healthAlerts(snapshot({ signInReadySuperadmins: 1 }), FRESH), now: NOW,
+      alerts: healthAlerts(snapshot({ signInReadySuperadmins: 1 }), FRESH), now: NOW, pausedEmails: [],
     }));
     expect(html).toContain("Hay una cosa para atender");
     expect(html).toContain("text-destructive");
@@ -344,7 +348,7 @@ describe("healthAlerts: avisos y recibos", () => {
 
 describe("HealthVerdict", () => {
   it("con todo sano abre en verde y en una línea", () => {
-    const html = render(createElement(HealthVerdict, { alerts: { act: [], review: [] }, now: NOW }));
+    const html = render(createElement(HealthVerdict, { alerts: { act: [], review: [] }, now: NOW, pausedEmails: [] }));
     expect(html).toContain("Todo en orden");
     expect(html).toContain("text-success");
     expect(html).not.toContain("text-destructive");
@@ -354,6 +358,7 @@ describe("HealthVerdict", () => {
     const html = render(createElement(HealthVerdict, {
       alerts: { act: [], review: [{ key: "inbox", label: "4 cobros esperan una decisión.", href: "/x" }] },
       now: NOW,
+      pausedEmails: [],
     }));
     expect(html).toContain("No hay nada roto");
     expect(html).toContain("Para revisar");
@@ -370,6 +375,7 @@ describe("HealthVerdict", () => {
         review: [{ key: "c", label: "La bandeja tiene 4 cobros.", href: "/admin/tesoreria/sin-conciliar" }],
       },
       now: NOW,
+      pausedEmails: [],
     }));
     expect(html).toContain("Hay 2 cosas para atender");
     expect(html).toContain("text-destructive");
@@ -385,7 +391,7 @@ describe("HealthVerdict", () => {
   it("no se anuncia como una alerta al lector de pantalla", () => {
     // Es el estado de la pantalla al abrirla, no la respuesta a una acción: un
     // role="alert" interrumpiría al lector en cada recarga.
-    const html = render(createElement(HealthVerdict, { alerts: { act: [], review: [] }, now: NOW }));
+    const html = render(createElement(HealthVerdict, { alerts: { act: [], review: [] }, now: NOW, pausedEmails: [] }));
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain('role="status"');
   });
@@ -445,7 +451,7 @@ describe("las anclas del veredicto existen en los paneles", () => {
       render(createElement(BackupPanel, { backup: { state: "missing", lastOkAt: null }, now: NOW })),
       render(createElement(MpPanel, { mp: broken.mp, now: NOW })),
       render(createElement(MoneyPanel, { money: broken.money })),
-      render(createElement(FailedNoticesPanel, { failed: broken.failed, failedEver: 1, renderResend: stubResend })),
+      render(createElement(FailedNoticesPanel, { failed: broken.failed, failedEver: 1, renderResend: stubResend, pausedEmails: [] })),
       render(createElement(PendingReceiptsPanel, { receipts: broken.receipts, renderResend: stubResend })),
       render(createElement(StuckAccessPanel, { rows: broken.stuckAccess })),
     ].join("");
@@ -462,7 +468,7 @@ describe("las anclas del veredicto existen en los paneles", () => {
       render(createElement(BackupPanel, { backup: FRESH, now: NOW })),
       render(createElement(MpPanel, { mp: snapshot().mp, now: NOW })),
       render(createElement(MoneyPanel, { money: snapshot().money })),
-      render(createElement(FailedNoticesPanel, { failed: [], failedEver: 0, renderResend: stubResend })),
+      render(createElement(FailedNoticesPanel, { failed: [], failedEver: 0, renderResend: stubResend, pausedEmails: [] })),
       render(createElement(PendingReceiptsPanel, { receipts: { rows: [], total: 0 }, renderResend: stubResend })),
       render(createElement(StuckAccessPanel, { rows: [] })),
     ].join("");
@@ -679,7 +685,7 @@ describe("FailedNoticesPanel", () => {
   });
 
   it("sin avisos fallidos no hay tabla, y el vacío aclara que la allowlist no cuenta", () => {
-    const html = render(createElement(FailedNoticesPanel, { failed: [], failedEver: 0, renderResend: stubResend }));
+    const html = render(createElement(FailedNoticesPanel, { failed: [], failedEver: 0, renderResend: stubResend, pausedEmails: [] }));
     expect(html).not.toContain("<thead");
     expect(html).toContain("lista de prueba del entorno");
   });
@@ -692,6 +698,7 @@ describe("FailedNoticesPanel", () => {
       ],
       failedEver: 2,
       renderResend: stubResend,
+      pausedEmails: [],
     }));
     expect(html).toContain('data-resend="notification:1"');
     expect(html).not.toContain('data-resend="notification:2"');
@@ -703,6 +710,7 @@ describe("FailedNoticesPanel", () => {
       failed: [notice({ memberId: null, memberName: null, applicationId: 7 })],
       failedEver: 1,
       renderResend: stubResend,
+      pausedEmails: [],
     }));
     expect(html).toContain("Solicitud 7");
     expect(html).not.toContain("@");
@@ -710,7 +718,7 @@ describe("FailedNoticesPanel", () => {
 
   it("una lista recortada dice de cuántos sale, sin llamarla cola de trabajo", () => {
     const html = render(createElement(FailedNoticesPanel, {
-      failed: [notice()], failedEver: 120, renderResend: stubResend,
+      failed: [notice()], failedEver: 120, renderResend: stubResend, pausedEmails: [],
     }));
     expect(html).toContain("120");
     expect(html).toContain("intentos fallidos registrados");
@@ -829,5 +837,111 @@ describe("StuckAccessPanel", () => {
   it("no publica la casilla de nadie", () => {
     const html = render(createElement(StuckAccessPanel, { rows: [stuck()] }));
     expect(html).not.toContain("@");
+  });
+});
+
+// Spec 2026-11-28 §5.6: un correo pausado es una DECISIÓN del superadmin, no una
+// rotura. Mismo trato que las IPN legacy: un dato a la vista, sin alerta. Y la
+// pantalla deja de afirmar que salió todo cuando hay algo que no sale a propósito.
+describe("correos pausados: un dato, no una alarma", () => {
+  type Paused = HealthSnapshot["pausedEmails"];
+  const TWO: Paused = [
+    { kind: "fee_reminder", label: "Recordatorio de vencimiento de cuota" },
+    { kind: "application_payment_reminder", label: "Recordatorio de pago a solicitudes" },
+  ];
+  const DIGEST: Paused[number] = { kind: "board_digest", label: "Resumen diario a la Comisión" };
+
+  it("con correos pausados no hay ni act ni review por eso", () => {
+    expect(healthAlerts(snapshot({ pausedEmails: TWO }), FRESH)).toEqual({ act: [], review: [] });
+    expect(healthAlerts(snapshot({ pausedEmails: [...TWO, DIGEST] }), FRESH)).toEqual({ act: [], review: [] });
+  });
+
+  it("el renglón nombra los pausados y enlaza a Configuración → Avisos", () => {
+    const html = render(createElement(PausedEmailsNotice, { pausedEmails: TWO }));
+    expect(html).toContain(
+      "2 correos pausados: recordatorio de vencimiento de cuota y recordatorio de pago a solicitudes. Cuántos no salieron lo dice cada tarea.",
+    );
+    expect(html).toContain('href="/admin/configuracion?tab=avisos"');
+    expect(html).toContain("Configuración → Avisos</a>");
+    // Neutral: ni rojo ni ámbar, y no se anuncia — es el estado de la pestaña al
+    // abrirla, no la respuesta a una acción.
+    expect(html).toContain("bg-muted/50");
+    expect(html).not.toContain("destructive");
+    expect(html).not.toContain("warning");
+    expect(html).not.toMatch(/role="(alert|status)"/);
+    // Y no es un panel: la pantalla tiene siete y ninguno más.
+    expect(html).not.toContain("<h2");
+    expect(html).not.toContain("<section");
+  });
+
+  it("con uno va en singular; con tres, comas e «y»; sólo la primera letra baja", () => {
+    const one = render(createElement(PausedEmailsNotice, { pausedEmails: [DIGEST] }));
+    expect(one).toContain("1 correo pausado: resumen diario a la Comisión. Cuántos no salieron lo dice cada tarea.");
+    const three = render(createElement(PausedEmailsNotice, { pausedEmails: [...TWO, DIGEST] }));
+    expect(three).toContain(
+      "3 correos pausados: recordatorio de vencimiento de cuota, recordatorio de pago a solicitudes y resumen diario a la Comisión.",
+    );
+  });
+
+  it("sin ningún correo pausado no hay renglón", () => {
+    expect(render(createElement(PausedEmailsNotice, { pausedEmails: [] }))).toBe("");
+  });
+
+  it("con pausas, el veredicto verde y el vacío de avisos no afirman que salió todo", () => {
+    const verdict = render(createElement(HealthVerdict, { alerts: { act: [], review: [] }, now: NOW, pausedEmails: TWO }));
+    // Sigue en verde: la pausa no es algo para atender ni para revisar.
+    expect(verdict).toContain("Todo en orden");
+    expect(verdict).toContain("text-success");
+    expect(verdict).toContain(
+      "Las tareas automáticas corrieron cuando tenían que correr, el backup está al día, Mercado Pago sigue avisando y ningún email falló. Hay correos pausados.",
+    );
+    expect(verdict).not.toContain("no quedó ningún email sin salir");
+
+    const empty = render(createElement(FailedNoticesPanel, {
+      failed: [], failedEver: 0, renderResend: stubResend, pausedEmails: TWO,
+    }));
+    expect(empty).toContain("Ningún aviso falló. Hay correos pausados: los que no salieron por eso no aparecen acá.");
+    expect(empty).not.toContain("Todos los avisos salieron");
+  });
+
+  it("sin pausas, el veredicto verde y el vacío de avisos dicen lo de siempre", () => {
+    const verdict = render(createElement(HealthVerdict, { alerts: { act: [], review: [] }, now: NOW, pausedEmails: [] }));
+    expect(verdict).toContain(
+      "Las tareas automáticas corrieron cuando tenían que correr, el backup está al día, Mercado Pago sigue avisando y no quedó ningún email sin salir.",
+    );
+    expect(verdict).not.toContain("pausad");
+
+    const empty = render(createElement(FailedNoticesPanel, {
+      failed: [], failedEver: 0, renderResend: stubResend, pausedEmails: [],
+    }));
+    expect(empty).toContain(
+      "Todos los avisos salieron. Un envío bloqueado por la lista de prueba del entorno no cuenta como fallido y no aparece acá.",
+    );
+    expect(empty).not.toContain("pausad");
+  });
+
+  it("siguen siendo siete paneles", () => {
+    const screen = [
+      render(createElement(CronsPanel, { crons: healthyCrons(), now: NOW })),
+      render(createElement(BackupPanel, { backup: FRESH, now: NOW })),
+      render(createElement(MpPanel, { mp: snapshot().mp, now: NOW })),
+      render(createElement(MoneyPanel, { money: snapshot().money })),
+      render(createElement(PausedEmailsNotice, { pausedEmails: TWO })),
+      render(createElement(FailedNoticesPanel, { failed: [], failedEver: 0, renderResend: stubResend, pausedEmails: TWO })),
+      render(createElement(PendingReceiptsPanel, { receipts: { rows: [], total: 0 }, renderResend: stubResend })),
+      render(createElement(StuckAccessPanel, { rows: [] })),
+    ].join("");
+    expect(screen.match(/<h2\b/g) ?? []).toHaveLength(7);
+  });
+
+  it("la página pone el renglón en la pestaña Correo, arriba del panel de avisos", () => {
+    // La página no se puede renderizar en un test (sesión, Prisma, disco), y el
+    // renglón no es una prop obligatoria de nadie: sin esto, olvidarlo no rompe
+    // nada. Los dos `pausedEmails` de veredicto y panel sí los obliga el tipo.
+    const src = readFileSync("src/app/admin/salud/page.tsx", "utf8");
+    const correo = src.slice(src.indexOf("correo={"));
+    const notice = correo.indexOf("<PausedEmailsNotice pausedEmails={health.pausedEmails} />");
+    expect(notice).toBeGreaterThan(-1);
+    expect(notice).toBeLessThan(correo.indexOf("<FailedNoticesPanel"));
   });
 });

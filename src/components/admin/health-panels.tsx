@@ -1,5 +1,6 @@
 // Los siete paneles de /admin/salud (spec 4C §8, más el de §7.3 de la
-// invitación perdida) + el veredicto que los encabeza.
+// invitación perdida) + el veredicto que los encabeza + el renglón de correos
+// pausados de la pestaña Correo (spec 2026-11-28 §5.6), que no es un panel.
 //
 // Viven fuera de `page.tsx` por una razón práctica: la página abre sesión, lee
 // Prisma y toca `node:fs`, así que no se puede renderizar en un test. Acá no hay
@@ -15,11 +16,15 @@
 import { Banknote, CircleCheck, Clock, Info, KeyRound, Mail, Receipt, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { EmptyState } from "@/components/admin/empty-state";
+import { FormMessage } from "@/components/admin/form-message";
 import { PanelHeader } from "@/components/admin/panel-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { CronHealth, CronState, FailedNotification, MoneyHealth, MpHealth, PendingReceiptState, ReceiptsHealth, StuckAccessRow } from "@/lib/admin/health";
+import type {
+  CronHealth, CronState, FailedNotification, MoneyHealth, MpHealth, PausedEmail, PendingReceiptState, ReceiptsHealth,
+  StuckAccessRow,
+} from "@/lib/admin/health";
 import { INVITE_FRESH_HOURS, maskLongIds, SIGNATURE_WINDOW_HOURS, WEBHOOK_ERROR_WINDOW_HOURS } from "@/lib/admin/health";
 import type { HealthAlerts } from "@/lib/admin/health-alerts";
 import { BACKUP_FRESH_HOURS, type BackupHealth, type BackupState } from "@/lib/admin/health-backup";
@@ -106,7 +111,26 @@ const VERDICT_STYLE = {
   success: { icon: CircleCheck, border: "border-l-success", tone: "text-success", bg: "bg-success/5" },
 } as const;
 
-export function HealthVerdict({ alerts, now }: { alerts: HealthAlerts; now: Date }) {
+/** La línea del verde. Con algún correo pausado deja de afirmar que salió todo:
+ *  lo cierto es que nada FALLÓ, y lo pausado no sale a propósito. Sigue siendo
+ *  verde —la pausa no es `act` ni `review`— y el detalle está en la pestaña
+ *  Correo. Un solo texto armado acá, no dos ramas de JSX, para que sin pausas
+ *  la frase quede letra por letra como siempre. */
+function allClearText(pausedEmails: readonly PausedEmail[]): string {
+  const base =
+    "Las tareas automáticas corrieron cuando tenían que correr, el backup está al día, Mercado Pago sigue avisando y";
+  return pausedEmails.length > 0
+    ? `${base} ningún email falló. Hay correos pausados.`
+    : `${base} no quedó ningún email sin salir.`;
+}
+
+export function HealthVerdict({ alerts, now, pausedEmails }: {
+  alerts: HealthAlerts;
+  now: Date;
+  /** Obligatoria a propósito: sin ella el verde volvería a decir "no quedó
+   *  ningún email sin salir" con dos recordatorios pausados de fábrica. */
+  pausedEmails: readonly PausedEmail[];
+}) {
   const { act, review } = alerts;
   const kind = act.length > 0 ? "error" : review.length > 0 ? "neutral" : "success";
   const headline = act.length > 0
@@ -147,10 +171,7 @@ export function HealthVerdict({ alerts, now }: { alerts: HealthAlerts; now: Date
             </div>
           )}
           {act.length === 0 && review.length === 0 && (
-            <p className="mt-1 text-muted-foreground">
-              Las tareas automáticas corrieron cuando tenían que correr, el backup está al día, Mercado Pago
-              sigue avisando y no quedó ningún email sin salir.
-            </p>
+            <p className="mt-1 text-muted-foreground">{allClearText(pausedEmails)}</p>
           )}
           <p className="mt-2 text-xs text-muted-foreground">Estado al {formatDateTimeAR(now)}.</p>
         </div>
@@ -520,18 +541,59 @@ export function MoneyPanel({ money }: { money: MoneyHealth }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 5. Avisos por email que no salieron
+// Correos pausados (spec 2026-11-28 §5.6) · 5. Avisos por email que no salieron
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function FailedNoticesPanel({ failed, failedEver, renderResend }: {
+/** "recordatorio de vencimiento de cuota": baja SÓLO la primera letra, para que
+ *  "a la Comisión" siga con mayúscula. Sin `toLocaleLowerCase`, por el mismo
+ *  motivo que `dashboard-cards.ts` no usa `Intl.ListFormat`: no depender de qué
+ *  ICU trae el runtime del VPS. */
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/** "a", "a y b", "a, b y c". */
+function joinWithY(items: readonly string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items.at(-1)}`;
+}
+
+/** El renglón de la pestaña Correo que dice qué clases de correo están
+ *  pausadas. Un DATO, no una alarma: va neutral, no se anuncia al lector de
+ *  pantalla (es el estado de la pestaña al abrirla) y no es un panel —no es un
+ *  `Section` ni lleva `<h2>`: la pantalla tiene siete y un test lo fija—.
+ *  Cuántos no salieron no se dice acá: lo dice el `paused` de cada corrida en
+ *  Tareas, porque la pausa no deja fila en `notifications`. Sin nada pausado,
+ *  no hay renglón. */
+export function PausedEmailsNotice({ pausedEmails }: { pausedEmails: readonly PausedEmail[] }) {
+  if (pausedEmails.length === 0) return null;
+  const n = pausedEmails.length;
+  const names = joinWithY(pausedEmails.map((e) => lowerFirst(e.label)));
+  return (
+    <FormMessage kind="neutral" box role="none">
+      {`${n} ${n === 1 ? "correo pausado" : "correos pausados"}: ${names}. Cuántos no salieron lo dice cada tarea.`}{" "}
+      <Link className={INLINE_LINK} href="/admin/configuracion?tab=avisos">Configuración → Avisos</Link>
+    </FormMessage>
+  );
+}
+
+export function FailedNoticesPanel({ failed, failedEver, renderResend, pausedEmails }: {
   failed: FailedNotification[];
   failedEver: number;
   renderResend: ResendRenderer;
+  /** Obligatoria por lo mismo que en `HealthVerdict`: el vacío no puede afirmar
+   *  que salió todo cuando hay correos que no salen a propósito. */
+  pausedEmails: readonly PausedEmail[];
 }) {
   return (
     <Section id="avisos" icon={Mail} title="Avisos por email que no salieron">
       {failed.length === 0 ? (
-        <EmptyState description="Todos los avisos salieron. Un envío bloqueado por la lista de prueba del entorno no cuenta como fallido y no aparece acá." />
+        <EmptyState
+          description={pausedEmails.length > 0
+            // Un correo pausado no escribe fila en `notifications`, así que no
+            // está ni como enviado ni como fallido: el vacío dice lo que sabe.
+            ? "Ningún aviso falló. Hay correos pausados: los que no salieron por eso no aparecen acá."
+            : "Todos los avisos salieron. Un envío bloqueado por la lista de prueba del entorno no cuenta como fallido y no aparece acá."}
+        />
       ) : (
         <>
           <Table>

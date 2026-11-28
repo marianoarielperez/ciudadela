@@ -17,8 +17,8 @@
 import { Suspense } from "react";
 import { FormMessage } from "@/components/admin/form-message";
 import {
-  BackupPanel, CronsPanel, FailedNoticesPanel, HealthVerdict, MoneyPanel, MpPanel, PendingReceiptsPanel,
-  StuckAccessPanel, type ResendRenderer,
+  BackupPanel, CronsPanel, FailedNoticesPanel, HealthVerdict, MoneyPanel, MpPanel, PausedEmailsNotice,
+  PendingReceiptsPanel, StuckAccessPanel, type ResendRenderer,
 } from "@/components/admin/health-panels";
 import { PageHeader } from "@/components/admin/page-header";
 import { fetchHealth } from "@/lib/admin/health";
@@ -73,7 +73,7 @@ export default async function SaludPage() {
       {/* El veredicto vive FUERA de las pestañas, siempre visible: es el
           contrato de la pantalla ("el martes que todo anda, una línea"). Las
           pestañas guardan el detalle, nunca la existencia de un problema. */}
-      <HealthVerdict alerts={alerts} now={now} />
+      <HealthVerdict alerts={alerts} now={now} pausedEmails={health.pausedEmails} />
 
       <Suspense fallback={null}>
         <SaludTabs
@@ -90,10 +90,16 @@ export default async function SaludPage() {
           dinero={<MoneyPanel money={health.money} />}
           correo={
             <div className="space-y-6">
+              {/* Dato, no alarma (spec 2026-11-28 §5.6): qué correos están
+                  pausados hoy, arriba de los avisos que no salieron. No es un
+                  octavo panel y no entra en el veredicto; sin pausas no se
+                  renderiza. */}
+              <PausedEmailsNotice pausedEmails={health.pausedEmails} />
               <FailedNoticesPanel
                 failed={health.failed}
                 failedEver={health.failedEver}
                 renderResend={renderResend}
+                pausedEmails={health.pausedEmails}
               />
               <PendingReceiptsPanel receipts={health.receipts} renderResend={renderResend} />
               <StuckAccessPanel rows={health.stuckAccess} />

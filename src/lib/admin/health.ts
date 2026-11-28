@@ -12,6 +12,13 @@
 // disco.
 import type { NotificationType, PrismaClient } from "@/generated/prisma/client";
 import { CRON_JOB_LIST, type CronJob } from "@/lib/cron/auth";
+// El catálogo PURO de los correos, y no `email/pauses.ts` ni `@/lib/config`: los
+// dos evalúan `@/lib/prisma` al importarse, y este archivo se prueba sin `.env`.
+// La pausa se lee por el `db` inyectado y se decide con `resolvePause`, que es
+// la misma función que usan el mailer y la grilla.
+import {
+  emailPauseKey, PAUSABLE_EMAIL_KINDS, PAUSABLE_EMAILS, resolvePause, type PausableEmailKind,
+} from "@/lib/email/kinds";
 import { maskEmails } from "@/lib/log-safe";
 import { isCharging, isNotCancelled } from "@/lib/mp/subscription-status";
 // Módulo sin dependencias: no rompe la premisa de que este archivo se prueba
@@ -273,6 +280,10 @@ export function classifyStuckAccess(
   return out;
 }
 
+/** Una clase de correo pausada, con el nombre que le da la grilla de
+ *  Configuración → Avisos. */
+export type PausedEmail = { kind: PausableEmailKind; label: string };
+
 export type HealthSnapshot = {
   now: Date;
   crons: CronHealth[];
@@ -312,6 +323,20 @@ export type HealthSnapshot = {
   /** Socios vigentes con el email verificado, sin cuenta, y sin una invitación
    *  fresca que los cubra. Ver `classifyStuckAccess`. */
   stuckAccess: StuckAccessRow[];
+  /** Las clases de correo que están pausadas HOY, en el orden del catálogo
+   *  (spec 2026-11-28 §5.6). De fábrica son los dos recordatorios.
+   *
+   *  Es DATO, no trabajo, y por eso `healthAlerts` no lo mira (mismo trato que
+   *  `mp.legacyIpns`): pausar es una decisión del superadmin, no una rotura, y
+   *  la única "salida" es reanudarlo — que no es lo que el tablero tiene que
+   *  pedir. Con producción naciendo con dos pausados, una alerta acá dejaría el
+   *  veredicto en "para revisar" todos los días, que es la alarma que enseña a
+   *  ignorar la pantalla.
+   *
+   *  Tampoco es un contador: dice QUÉ está pausado, no cuántos correos no
+   *  salieron. Eso lo dice el `paused` del summary de cada corrida, porque la
+   *  pausa no deja fila en `notifications`. */
+  pausedEmails: PausedEmail[];
 };
 
 /** Ventana del contador de firmas rechazadas. */
@@ -332,7 +357,8 @@ const CURRENT_MEMBER_STATUSES: readonly string[] = ["active", "suspended"];
 
 export type HealthDb = Pick<
   PrismaClient,
-  "cronRun" | "webhookEvent" | "auditLog" | "notification" | "mpUnmatchedPayment" | "mpSubscription" | "member" | "receipt" | "userRole"
+  | "cronRun" | "webhookEvent" | "auditLog" | "notification" | "mpUnmatchedPayment" | "mpSubscription" | "member"
+  | "receipt" | "userRole" | "configuration"
 >;
 
 /** Las dos formas en que el débito automático y la ficha se desalinean. Función
@@ -456,7 +482,7 @@ export async function fetchHealth(db: HealthDb, now: Date): Promise<HealthSnapsh
   const [
     runs, lastEvent, unprocessedWithError, signatureRejections, legacyIpns, inboxOpen, inboxTotal,
     subscriptionRows, mismatchRows, mismatchesEver, failedRows, failedEver, receiptRows, receiptsTotal,
-    signInReadySuperadmins, stuckRows,
+    signInReadySuperadmins, stuckRows, pauseRows,
   ] = await Promise.all([
     // Una consulta por job y no un groupBy: son cinco, el índice
     // `[job, startedAt]` está hecho para esto y el groupBy no puede traer la
@@ -544,6 +570,13 @@ export async function fetchHealth(db: HealthDb, now: Date): Promise<HealthSnapsh
         },
       },
     }),
+    // Las pausas de correo: una sola lectura por las cuatro claves del catálogo.
+    // Una fila ausente no es "activo": es el valor de fábrica, y eso lo decide
+    // `resolvePause` más abajo, no esta consulta.
+    db.configuration.findMany({
+      where: { key: { in: PAUSABLE_EMAIL_KINDS.map(emailPauseKey) } },
+      select: { key: true, value: true },
+    }),
   ]);
 
   // El `detail` de un asiento es JSON libre: se acepta el número y nada más.
@@ -588,6 +621,14 @@ export async function fetchHealth(db: HealthDb, now: Date): Promise<HealthSnapsh
   // —está pensado para el log—: `safeText` es el que los recorta.
   const safeError = (raw: string | null) => (raw === null ? null : safeText(raw));
 
+  // Se recorre el CATÁLOGO y no las filas: el orden es el de la grilla, una
+  // clase sin fila cae a su valor de fábrica, y una fila que no es de los
+  // cuatro (un legal escrito a mano en la base) no tiene por dónde colarse.
+  const pauseValueOf = new Map<string, unknown>(pauseRows.map((r) => [r.key, r.value]));
+  const pausedEmails = PAUSABLE_EMAILS
+    .filter((e) => resolvePause(e.kind, pauseValueOf.get(emailPauseKey(e.kind))))
+    .map((e) => ({ kind: e.kind, label: e.label }));
+
   return {
     now,
     crons: runs.map(([job, r]) => ({
@@ -621,6 +662,7 @@ export async function fetchHealth(db: HealthDb, now: Date): Promise<HealthSnapsh
     failedEver,
     signInReadySuperadmins,
     stuckAccess: classifyStuckAccess(stuckRows, now),
+    pausedEmails,
     receipts: {
       total: receiptsTotal,
       rows: receiptRows.map((r) => {

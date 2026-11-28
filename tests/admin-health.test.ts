@@ -5,6 +5,7 @@ import {
 } from "@/lib/admin/health";
 import { healthAlerts } from "@/lib/admin/health-alerts";
 import { type BackupHealth, readBackupHealth } from "@/lib/admin/health-backup";
+import { emailPauseKey, PAUSABLE_EMAIL_KINDS } from "@/lib/email/kinds";
 import { formatRelativeAgo } from "@/lib/format";
 import { receiptNumberOf, receiptSummaryOf } from "@/lib/treasury/receipt-summary";
 import { ACTIVE_SUPERADMINS_WHERE, SIGN_IN_READY_SUPERADMINS_WHERE } from "@/lib/users/query";
@@ -253,6 +254,9 @@ function fakeDb(over: Partial<{
   stuck: StuckMemberRow[];
   receipts: ReceiptRow[];
   roles: UserRoleRow[];
+  /** Filas de `configuration`: las pausas de correo (`correo_pausado:<clase>`)
+   *  y, si un test lo pide, claves ajenas. */
+  config: Array<{ key: string; value: unknown }>;
 }> = {}) {
   const events = over.events ?? [];
   const db = {
@@ -316,6 +320,15 @@ function fakeDb(over: Partial<{
     },
     userRole: {
       count: vi.fn(async (args: { where?: Row }) => query(over.roles ?? [], args).length),
+    },
+    configuration: {
+      // Mismo criterio que el doble de `tests/email-pauses.test.ts`: honra el
+      // `key.in` que recibe, y si la consulta pidiera otra forma de `where`,
+      // tira en vez de adivinar.
+      findMany: vi.fn(async (args: { where?: { key?: { in?: unknown } } }) => {
+        if (!Array.isArray(args?.where?.key?.in)) throw new Error("fake: configuration.findMany espera where.key.in");
+        return query(over.config ?? [], args as { where: Row });
+      }),
     },
   };
   return db as unknown as HealthDb;
@@ -769,5 +782,69 @@ describe("fetchHealth — verificados sin cuenta (§7.3)", () => {
       ],
     }), NOW);
     expect(h.stuckAccess.map((r) => r.memberId)).toEqual([1, 2, 3]);
+  });
+});
+
+// Spec 2026-11-28 §5.6: Salud dice qué clases de correo están pausadas HOY. Es
+// el estado de una decisión del superadmin, no un contador ni una cola: cuántos
+// no salieron lo dice el summary de cada corrida.
+describe("fetchHealth — correos pausados", () => {
+  const pause = (kind: string, value: unknown) => ({ key: `correo_pausado:${kind}`, value });
+
+  it("pausedEmails: sin filas trae los dos recordatorios; con una fila false, uno; una clave ajena no cuenta", async () => {
+    // De fábrica nacen pausados los dos recordatorios, con su nombre de la grilla.
+    const fabrica = await fetchHealth(fakeDb(), NOW);
+    expect(fabrica.pausedEmails).toEqual([
+      { kind: "fee_reminder", label: "Recordatorio de vencimiento de cuota" },
+      { kind: "application_payment_reminder", label: "Recordatorio de pago a solicitudes" },
+    ]);
+
+    const uno = await fetchHealth(fakeDb({ config: [pause("fee_reminder", false)] }), NOW);
+    expect(uno.pausedEmails.map((p) => p.kind)).toEqual(["application_payment_reminder"]);
+
+    // Un legal escrito a mano con el prefijo no se pausa ni se lista, y otra
+    // clave de Configuración no se confunde con una pausa.
+    const ajena = await fetchHealth(fakeDb({
+      config: [pause("reregistration_call", true), { key: "colaborador_habilitado", value: true }],
+    }), NOW);
+    expect(ajena.pausedEmails.map((p) => p.kind)).toEqual(["fee_reminder", "application_payment_reminder"]);
+  });
+
+  it("sale en el orden del catálogo aunque la base devuelva las filas al revés", async () => {
+    const h = await fetchHealth(fakeDb({
+      config: [
+        pause("report_board_alert", true),
+        pause("board_digest", true),
+        pause("application_payment_reminder", false),
+      ],
+    }), NOW);
+    expect(h.pausedEmails.map((p) => p.kind)).toEqual(["fee_reminder", "board_digest", "report_board_alert"]);
+  });
+
+  it("un valor que no es booleano cae al de fábrica, con la misma regla que el mailer", async () => {
+    const h = await fetchHealth(fakeDb({ config: [pause("fee_reminder", "false"), pause("board_digest", 1)] }), NOW);
+    expect(h.pausedEmails.map((p) => p.kind)).toEqual(["fee_reminder", "application_payment_reminder"]);
+  });
+
+  it("hace una sola lectura, por las cuatro claves del catálogo", async () => {
+    const db = fakeDb() as unknown as { configuration: { findMany: ReturnType<typeof vi.fn> } };
+    await fetchHealth(db as unknown as HealthDb, NOW);
+    expect(db.configuration.findMany).toHaveBeenCalledTimes(1);
+    expect(db.configuration.findMany).toHaveBeenCalledWith({
+      where: { key: { in: PAUSABLE_EMAIL_KINDS.map(emailPauseKey) } },
+      select: { key: true, value: true },
+    });
+  });
+
+  it("de punta a punta: pausar los cuatro no le agrega nada al veredicto", async () => {
+    // Pausado es una decisión, no una rotura: ni `act` ni `review`. Se compara
+    // contra el mismo snapshot sin pausas porque el doble vacío ya trae sus
+    // propias alertas (crons que nunca corrieron, ningún superadmin).
+    const FRESH: BackupHealth = { state: "fresh", lastOkAt: hoursAgo(6) };
+    const todas = await fetchHealth(fakeDb({ config: PAUSABLE_EMAIL_KINDS.map((k) => pause(k, true)) }), NOW);
+    const ninguna = await fetchHealth(fakeDb({ config: PAUSABLE_EMAIL_KINDS.map((k) => pause(k, false)) }), NOW);
+    expect(todas.pausedEmails).toHaveLength(4);
+    expect(ninguna.pausedEmails).toEqual([]);
+    expect(healthAlerts(todas, FRESH)).toEqual(healthAlerts(ninguna, FRESH));
   });
 });
