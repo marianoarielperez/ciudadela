@@ -33,7 +33,7 @@
 # espacios de los costados; entre comillas, se le sacan las comillas; y no
 # cuenta el fin de línea de Windows. Nunca se muestra en pantalla.
 leer_env() {
-  sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/\r$//' -e 's/[[:space:]]*#.*$//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+  sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/\r$//' -e 's/[[:space:]]*#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
 }
 
 # Las tres carpetas del .env, antes de cambiar nada. Es la guarda contra la
@@ -131,6 +131,8 @@ main() {
 
   # Sin telemetría de Next ni avisos de Prisma hacia afuera.
   export NEXT_TELEMETRY_DISABLED=1 CHECKPOINT_DISABLE=1
+  # Con un NODE_ENV=production heredado, npm ci no instala las devDependencies, y prisma generate y la semilla fallan con node_modules ya reemplazado.
+  unset NODE_ENV
 
   revisar_env
 

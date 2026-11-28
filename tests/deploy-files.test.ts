@@ -156,6 +156,7 @@ describe("deploy/ecosystem.config.cjs", () => {
 
   it("ningún secreto en env: los secretos están en el .env", () => {
     expect(Object.keys(apps[0].env ?? {}).sort()).toEqual(["NEXT_TELEMETRY_DISABLED", "NODE_ENV"]);
+    expect(Object.keys(apps[0]).filter((k) => k.startsWith("env"))).toEqual(["env"]);
   });
 
   it("package.json#scripts.start usa el mismo puerto y el mismo host que PM2", () => {
@@ -204,8 +205,10 @@ describe("deploy/cron/sigev.crontab", () => {
     for (const [tarea, hora] of Object.entries(TAREAS)) {
       const suyas = lineas().filter((linea) => linea.includes(`/api/cron/${tarea} `));
       expect(suyas, tarea).toHaveLength(1);
-      expect(suyas[0].startsWith(`${hora} { date -Iseconds; curl `), tarea).toBe(true);
-      expect(suyas[0].endsWith(`; } >> /srv/sigev/logs/cron-${tarea}.log 2>&1`), tarea).toBe(true);
+      // La línea entera: un -f, un --fail o un -o /dev/null en cualquier lugar la cambia.
+      expect(suyas[0], tarea).toBe(
+        `${hora} { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/${tarea} --max-time 900 -w ' ['\\%'{http_code}]\\n'; } >> /srv/sigev/logs/cron-${tarea}.log 2>&1`,
+      );
     }
   });
 
@@ -339,7 +342,7 @@ describe("deploy/scripts/deploy.sh", () => {
     }
   });
 
-  it.skipIf(!BASH)(conBash("leer_env lee como dotenv: comentario en la línea, comillas, fin de línea de Windows y variable repetida"), () => {
+  it.skipIf(!BASH)(conBash("leer_env lee como dotenv: comentario en la línea, espacios a los costados, comillas, fin de línea de Windows y variable repetida"), () => {
     enCarpetaTemporal((carpeta) => {
       writeFileSync(
         path.join(carpeta, ".env"),
@@ -350,11 +353,12 @@ describe("deploy/scripts/deploy.sh", () => {
           "REPETIDA=/la/primera",
           "REPETIDA=/la/ultima   # vale esta",
           "SIMPLES='/con/simples'",
+          "ADELANTE=   /con/espacios/adelante   # dotenv los saca",
           "VACIA=",
           "",
         ].join("\n"),
       );
-      const variables = ["UPLOADS_DIR", "RECEIPTS_DIR", "BACKUP_DIR", "REPETIDA", "SIMPLES", "VACIA", "NO_ESTA"];
+      const variables = ["UPLOADS_DIR", "RECEIPTS_DIR", "BACKUP_DIR", "REPETIDA", "SIMPLES", "ADELANTE", "VACIA", "NO_ESTA"];
       const r = bash(`${funcion("leer_env")}\nfor v in ${variables.join(" ")}; do printf '%s=[%s]\\n' "$v" "$(leer_env "$v")"; done`, carpeta);
 
       expect(r.status, r.stderr).toBe(0);
@@ -364,6 +368,7 @@ describe("deploy/scripts/deploy.sh", () => {
         "BACKUP_DIR=[/var/sigev/backups]",
         "REPETIDA=[/la/ultima]",
         "SIMPLES=[/con/simples]",
+        "ADELANTE=[/con/espacios/adelante]",
         "VACIA=[]",
         "NO_ESTA=[]",
       ]);
@@ -427,8 +432,8 @@ echo "@@llamadas"; cat llamadas
       "  rev-parse) echo abc1234 ;;",
       "esac",
     ].join("\n"),
-    npm: 'echo "npm $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"',
-    npx: 'echo "npx $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"',
+    npm: 'echo "npm $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"\n[ "${FALLA:-} $1" != "build run" ] || exit 1',
+    npx: 'echo "npx $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"\n[ "${FALLA:-} $2" != "migrate migrate" ] || exit 1',
     pm2: 'echo "pm2 $*" >> "$LLAMADAS"',
     flock: 'echo "flock $*" >> "$LLAMADAS"',
     sleep: "exit 0",
@@ -470,7 +475,8 @@ echo "@@llamadas"; cat llamadas
     });
 
   it.skipIf(!BASH)(conBash("corrido de verdad con programas de mentira: los pasos salen en orden y termina en Listo"), () => {
-    const r = ensayar();
+    // Con un NODE_ENV=production heredado: el script lo saca, y npm ci instala igual las devDependencies.
+    const r = ensayar({ NODE_ENV: "production" });
 
     expect(r.estado, r.errores).toBe("0");
     expect(r.errores).toBe("");
@@ -523,6 +529,18 @@ echo "@@llamadas"; cat llamadas
     expect(r.estado, r.errores).toBe("0");
     expect(r.llamadas).not.toContain("git pull --ff-only");
     expect(r.salida.join("\n")).toContain("HEAD separado (vuelta atrás): no se hace git pull.");
+  });
+
+  it.skipIf(!BASH)(conBash("si falla un paso se detiene ahí: las migraciones o la compilación"), () => {
+    for (const [falla, ultima] of [
+      ["migrate", "npx prisma migrate deploy [NODE_ENV=]"],
+      ["build", "npm run build [NODE_ENV=]"],
+    ]) {
+      const r = ensayar({ FALLA: falla });
+      expect(r.estado, falla).not.toBe("0");
+      expect(r.llamadas.at(-1), falla).toBe(ultima);
+      expect(r.salida.join("\n"), falla).not.toContain("Listo:");
+    }
   });
 });
 

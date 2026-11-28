@@ -71,7 +71,7 @@ Las fases del servidor (Tareas 14 a 24) las hace la sesión principal, sin subag
 - **Commit y push de la rama después de cada tarea** (hay cortes de luz): `git push -u origin claude/mudanza-sigev-af9655`. Si se rompe el índice de git: `mv .git/index .git/index.roto && git reset`, y después leer `progress.md` y `git log` antes de seguir.
 - **Avance:** `.superpowers/sdd/2026-11-27-mudanza-sigev/progress.md` (fuera de git). Las fotos del servidor van en la misma carpeta: `.superpowers/sdd/2026-11-27-mudanza-sigev/fotos/` (una sola carpeta para todo; así lo dice el bloque de la foto de la spec §6.0 desde su sección 13).
 - **Las pruebas necesitan bash y gpg.** En Windows los trae Git for Windows. Sin ellos las pruebas que corren scripts se saltean con un nombre que lo dice: en esta tarea **no se aceptan salteadas por ese motivo**. Las únicas dos que se saltean en Windows son las de permisos (`644` y `600`), que se comprueban en el servidor en la fase E1.
-- **Conteo de pruebas:** el archivo nuevo suma **64 pruebas** (en Windows, 62 pasan y 2 se saltean). La línea de base se mide en la Parte 0 y el cierre tiene que dar exactamente la base más eso.
+- **Conteo de pruebas:** el archivo nuevo suma **65 pruebas** (en Windows, 63 pasan y 2 se saltean). La línea de base se mide en la Parte 0 y el cierre tiene que dar exactamente la base más eso.
 - **En el servidor, los comandos se copian del runbook ya unido a `main`** (`docs/infra/runbook.md`, sección 3), nunca de este plan ni de memoria. Este plan nombra cada paso; no vuelve a copiar sus bloques.
 
 ## Estructura de archivos
@@ -372,6 +372,7 @@ describe("deploy/ecosystem.config.cjs", () => {
 
   it("ningún secreto en env: los secretos están en el .env", () => {
     expect(Object.keys(apps[0].env ?? {}).sort()).toEqual(["NEXT_TELEMETRY_DISABLED", "NODE_ENV"]);
+    expect(Object.keys(apps[0]).filter((k) => k.startsWith("env"))).toEqual(["env"]);
   });
 
   it("package.json#scripts.start usa el mismo puerto y el mismo host que PM2", () => {
@@ -533,8 +534,10 @@ describe("deploy/cron/sigev.crontab", () => {
     for (const [tarea, hora] of Object.entries(TAREAS)) {
       const suyas = lineas().filter((linea) => linea.includes(`/api/cron/${tarea} `));
       expect(suyas, tarea).toHaveLength(1);
-      expect(suyas[0].startsWith(`${hora} { date -Iseconds; curl `), tarea).toBe(true);
-      expect(suyas[0].endsWith(`; } >> /srv/sigev/logs/cron-${tarea}.log 2>&1`), tarea).toBe(true);
+      // La línea entera: un -f, un --fail o un -o /dev/null en cualquier lugar la cambia.
+      expect(suyas[0], tarea).toBe(
+        `${hora} { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/${tarea} --max-time 900 -w ' ['\\%'{http_code}]\\n'; } >> /srv/sigev/logs/cron-${tarea}.log 2>&1`,
+      );
     }
   });
 
@@ -766,7 +769,7 @@ describe("deploy/scripts/deploy.sh", () => {
     }
   });
 
-  it.skipIf(!BASH)(conBash("leer_env lee como dotenv: comentario en la línea, comillas, fin de línea de Windows y variable repetida"), () => {
+  it.skipIf(!BASH)(conBash("leer_env lee como dotenv: comentario en la línea, espacios a los costados, comillas, fin de línea de Windows y variable repetida"), () => {
     enCarpetaTemporal((carpeta) => {
       writeFileSync(
         path.join(carpeta, ".env"),
@@ -777,11 +780,12 @@ describe("deploy/scripts/deploy.sh", () => {
           "REPETIDA=/la/primera",
           "REPETIDA=/la/ultima   # vale esta",
           "SIMPLES='/con/simples'",
+          "ADELANTE=   /con/espacios/adelante   # dotenv los saca",
           "VACIA=",
           "",
         ].join("\n"),
       );
-      const variables = ["UPLOADS_DIR", "RECEIPTS_DIR", "BACKUP_DIR", "REPETIDA", "SIMPLES", "VACIA", "NO_ESTA"];
+      const variables = ["UPLOADS_DIR", "RECEIPTS_DIR", "BACKUP_DIR", "REPETIDA", "SIMPLES", "ADELANTE", "VACIA", "NO_ESTA"];
       const r = bash(`${funcion("leer_env")}\nfor v in ${variables.join(" ")}; do printf '%s=[%s]\\n' "$v" "$(leer_env "$v")"; done`, carpeta);
 
       expect(r.status, r.stderr).toBe(0);
@@ -791,6 +795,7 @@ describe("deploy/scripts/deploy.sh", () => {
         "BACKUP_DIR=[/var/sigev/backups]",
         "REPETIDA=[/la/ultima]",
         "SIMPLES=[/con/simples]",
+        "ADELANTE=[/con/espacios/adelante]",
         "VACIA=[]",
         "NO_ESTA=[]",
       ]);
@@ -854,8 +859,8 @@ echo "@@llamadas"; cat llamadas
       "  rev-parse) echo abc1234 ;;",
       "esac",
     ].join("\n"),
-    npm: 'echo "npm $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"',
-    npx: 'echo "npx $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"',
+    npm: 'echo "npm $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"\n[ "${FALLA:-} $1" != "build run" ] || exit 1',
+    npx: 'echo "npx $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"\n[ "${FALLA:-} $2" != "migrate migrate" ] || exit 1',
     pm2: 'echo "pm2 $*" >> "$LLAMADAS"',
     flock: 'echo "flock $*" >> "$LLAMADAS"',
     sleep: "exit 0",
@@ -897,7 +902,8 @@ echo "@@llamadas"; cat llamadas
     });
 
   it.skipIf(!BASH)(conBash("corrido de verdad con programas de mentira: los pasos salen en orden y termina en Listo"), () => {
-    const r = ensayar();
+    // Con un NODE_ENV=production heredado: el script lo saca, y npm ci instala igual las devDependencies.
+    const r = ensayar({ NODE_ENV: "production" });
 
     expect(r.estado, r.errores).toBe("0");
     expect(r.errores).toBe("");
@@ -950,6 +956,18 @@ echo "@@llamadas"; cat llamadas
     expect(r.estado, r.errores).toBe("0");
     expect(r.llamadas).not.toContain("git pull --ff-only");
     expect(r.salida.join("\n")).toContain("HEAD separado (vuelta atrás): no se hace git pull.");
+  });
+
+  it.skipIf(!BASH)(conBash("si falla un paso se detiene ahí: las migraciones o la compilación"), () => {
+    for (const [falla, ultima] of [
+      ["migrate", "npx prisma migrate deploy [NODE_ENV=]"],
+      ["build", "npm run build [NODE_ENV=]"],
+    ]) {
+      const r = ensayar({ FALLA: falla });
+      expect(r.estado, falla).not.toBe("0");
+      expect(r.llamadas.at(-1), falla).toBe(ultima);
+      expect(r.salida.join("\n"), falla).not.toContain("Listo:");
+    }
   });
 });
 
@@ -1041,7 +1059,7 @@ Sigue paso por paso la spec §5.1 (los 16 puntos) y el modelo de drmartin. Conte
 # espacios de los costados; entre comillas, se le sacan las comillas; y no
 # cuenta el fin de línea de Windows. Nunca se muestra en pantalla.
 leer_env() {
-  sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/\r$//' -e 's/[[:space:]]*#.*$//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+  sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/\r$//' -e 's/[[:space:]]*#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
 }
 
 # Las tres carpetas del .env, antes de cambiar nada. Es la guarda contra la
@@ -1139,6 +1157,8 @@ main() {
 
   # Sin telemetría de Next ni avisos de Prisma hacia afuera.
   export NEXT_TELEMETRY_DISABLED=1 CHECKPOINT_DISABLE=1
+  # Con un NODE_ENV=production heredado, npm ci no instala las devDependencies, y prisma generate y la semilla fallan con node_modules ya reemplazado.
+  unset NODE_ENV
 
   revisar_env
 
@@ -1226,8 +1246,9 @@ exit
 ````
 
 Notas para quien lo escribe y para quien lo revisa:
-- El lector del `.env` es la forma exacta de la spec (punto 9). Tiene un límite conocido: un valor **entre comillas** que tenga un `#` adentro se corta en el `#`. Para las tres rutas no importa, y falla cerrado (la carpeta no existiría).
+- El lector del `.env` es la forma de la spec (punto 9) más un `-e 's/^[[:space:]]*//'` después del que corta el comentario: saca los espacios del principio del valor, como dotenv (spec, sección 13, punto 11). Tiene un límite conocido: un valor **entre comillas** que tenga un `#` adentro se corta en el `#`. Para las tres rutas no importa, y falla cerrado (la carpeta no existiría).
 - Los mensajes de `revisar_env` nombran la variable y nunca su valor: la spec pide que no se impriman valores.
+- `unset NODE_ENV` va junto al `export` del punto 8 (spec, sección 13, punto 11): con un `NODE_ENV=production` heredado, `npm ci` no instalaría las devDependencies. El único `NODE_ENV=production` del código sigue siendo el de la semilla.
 - `set -euo pipefail` va adentro de `main`, como en drmartin: fuera de las funciones solo quedan `main "$@"` y `exit`.
 
 - [ ] **Paso 4: Borrar el viejo y dejar el nuevo ejecutable en el índice**
@@ -1250,12 +1271,13 @@ bash deploy/scripts/deploy.sh; echo "salida=$?"
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: `sintaxis OK`; el segundo comando dice `deploy.sh: correr como sigev: sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh` y `salida=1` (en la PC el usuario no es `sigev`: se niega antes de hacer nada); `Tests  26 passed (26)`.
+Esperado: `sintaxis OK`; el segundo comando dice `deploy.sh: correr como sigev: sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh` y `salida=1` (en la PC el usuario no es `sigev`: se niega antes de hacer nada); `Tests  27 passed (27)`.
 
-- [ ] **Paso 6: Mutación (dos)**
+- [ ] **Paso 6: Mutación (tres)**
 
 1. En `deploy/scripts/deploy.sh`, cambiar `if [ "$(id -un)" != sigev ]; then` por `if false; then` y correr `npx vitest run tests/deploy-files.test.ts -t "se niega|otro usuario"`. Esperado: `2 failed`. Restaurar.
 2. Intercambiar las líneas `NODE_ENV=production npx prisma db seed` y `npm run build` (con su `rm -rf` y sus comentarios) y correr `npx vitest run tests/deploy-files.test.ts -t "pasos"`. Esperado: fallan la de texto y la que lo corre. Restaurar con `git checkout -- deploy/scripts/deploy.sh` y `git update-index --chmod=+x deploy/scripts/deploy.sh`, y comprobar que todo vuelve a verde.
+3. Cambiar `npx prisma migrate deploy` por `npx prisma migrate deploy || true` y correr `npx vitest run tests/deploy-files.test.ts -t "si falla un paso"`. Esperado: `1 failed` (las demás pruebas de `deploy.sh` siguen en verde: esta es la única que hace fallar un paso). Restaurar como en la 2.
 
 - [ ] **Paso 7: Revisión con Opus (Extra) y correcciones**
 
@@ -1705,7 +1727,7 @@ git ls-files -s deploy/backup/sigev-backup.sh
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: `sintaxis OK`; `100755`; en Windows `Tests  36 passed | 1 skipped (37)` (la que se saltea es la de permisos; en Linux, `37 passed`). Ninguna puede decir `SE SALTEA: no se encontró`.
+Esperado: `sintaxis OK`; `100755`; en Windows `Tests  37 passed | 1 skipped (38)` (la que se saltea es la de permisos; en Linux, `38 passed`). Ninguna puede decir `SE SALTEA: no se encontró`.
 
 - [ ] **Paso 6: Mutación (tres)**
 
@@ -1962,7 +1984,7 @@ git ls-files -s deploy/backup/
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: `sintaxis OK`; los dos scripts de `deploy/backup/` en `100755`; en Windows `Tests  41 passed | 2 skipped (43)` (en Linux, `43 passed`).
+Esperado: `sintaxis OK`; los dos scripts de `deploy/backup/` en `100755`; en Windows `Tests  42 passed | 2 skipped (44)` (en Linux, `44 passed`).
 
 - [ ] **Paso 5: Mutación (dos)**
 
@@ -2143,7 +2165,7 @@ wc -l deploy/nginx/vecinalciudadela.ar.conf
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: `i/lf    w/lf    attr/text eol=lf`; `83 deploy/nginx/vecinalciudadela.ar.conf`; en Windows `Tests  45 passed | 2 skipped (47)`.
+Esperado: `i/lf    w/lf    attr/text eol=lf`; `83 deploy/nginx/vecinalciudadela.ar.conf`; en Windows `Tests  46 passed | 2 skipped (48)`.
 
 - [ ] **Paso 5: Comparar con la copia del archivo del servidor**
 
@@ -3508,7 +3530,7 @@ git add docs/infra/runbook.md tests/deploy-files.test.ts
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: en Windows `Tests  60 passed | 2 skipped (62)`. Tarda alrededor de un minuto: varias pruebas corren bash muchas veces.
+Esperado: en Windows `Tests  61 passed | 2 skipped (63)`. Tarda alrededor de un minuto: varias pruebas corren bash muchas veces.
 
 - [ ] **Paso 8: Mutación (dos)**
 
@@ -4399,7 +4421,7 @@ npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 grep -c "" docs/10-runbook-dominio-produccion.md docs/11-preparacion-mp-sandbox-turnstile.md
 ```
 
-Esperado: en Windows `Tests  62 passed | 2 skipped (64)`. Si `main` no se movió, los documentos quedan en 1005 y 965 líneas (medido en la revisión del plan, aplicando estas ediciones a los archivos de `2fddbac`).
+Esperado: en Windows `Tests  63 passed | 2 skipped (65)`. Si `main` no se movió, los documentos quedan en 1005 y 965 líneas (medido en la revisión del plan, aplicando estas ediciones a los archivos de `2fddbac`).
 
 - [ ] **Paso 6: Lo que la prueba no mira**
 
@@ -5319,7 +5341,7 @@ grep -n "^version:\|^date:" docs/manuales/tecnica/T[123457]-*.md docs/manuales/r
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 4
 ```
 
-Esperado: el primer `grep` no lista nada; el segundo, `version: 1.1` y la fecha del día en los siete; las pruebas siguen en `62 passed | 2 skipped (64)`.
+Esperado: el primer `grep` no lista nada; el segundo, `version: 1.1` y la fecha del día en los siete; las pruebas siguen en `63 passed | 2 skipped (65)`.
 
 - [ ] **Paso 4: Revisión con Opus (Extra) y correcciones**
 
@@ -6239,7 +6261,7 @@ npm run build 2>&1 | tail -n 12
 Esperado:
 - `lint`: sin errores y sin avisos nuevos (ninguna variable sin usar en `tests/deploy-files.test.ts`).
 - `tsc=0`.
-- `npm test`: contra la línea de base del Paso 0.5, **un archivo más y 64 pruebas más**. En Windows: los pasados suben 62 y los salteados 2. Ninguna prueba de `deploy-files` puede decir `SE SALTEA: no se encontró`.
+- `npm test`: contra la línea de base del Paso 0.5, **un archivo más y 65 pruebas más**. En Windows: los pasados suben 63 y los salteados 2. Ninguna prueba de `deploy-files` puede decir `SE SALTEA: no se encontró`.
 - `test:integration`: igual que en la línea de base (esta rama no toca nada que esas pruebas miren).
 - `build`: en verde, sin avisos nuevos. Después, `rm -rf .next` si se va a volver al servidor de desarrollo.
 
@@ -6871,4 +6893,5 @@ Lo que puede trabar el turno, y qué se hace.
 - **Lo que se probó en la PC antes de escribir el plan:** `deploy.sh` (con programas de mentira: el camino feliz y once fallas), el backup nocturno (siete escenarios, con gpg de verdad), el backup previo (seis escenarios, y uno contra el `mysqldump` real del contenedor de desarrollo), el script del corte sacado de la spec (dieciocho corridas con programas de mentira), `bash -n` de los 106 bloques del runbook, el archivo de pruebas entero (61 pasan y 2 se saltean en Windows; `tsc` y `eslint` limpios), siete mutaciones, las ediciones de las Tareas 8, 9 y 10 aplicadas a copias de los documentos, el build de los siete Word sin actualizar el índice, el proxy de la Tarea 11 contra un servidor de eco y el `mysqldump` de la Tarea 11.
 - **Lo que no se pudo probar:** nada del servidor; el ingreso de la Tarea 11.A (necesita el `.env` local y un build); las dos pruebas de permisos (Linux); `npm test` de toda la suite con el archivo nuevo adentro; el índice de los Word.
 - **Revisión independiente del plan (28/11/2026, Fable; el informe quedó en las notas de la sesión, `mudanza-sigev-revision-plan-fable.md`).** Volvió a armar desde este plan cada archivo de `deploy/`, el archivo de pruebas, el runbook y los documentos editados, y los probó así. Lo que cambió en el plan: la luz verde de Mariano (encabezado y Parte 2); la unión a `main` con su comprobación (Tarea 13); el commit del plan como Paso 0.0; el backup previo ya no pisa un backup del mismo minuto (con su prueba: el archivo pasa a 64 pruebas, 62 y 2 en Windows); "Restaurar la base" solo acepta volcados de `sigev` y ya no dice de arrancar la app después de una carga cortada; la vuelta atrás de Nginx repone el archivo que estaba si la anterior no pasa `nginx -t` (la misma del bloque de F2 de la spec); "Volver atrás" frena ante un commit anterior a la mudanza; cinco pruebas más estrictas (el sello después de la poda del remoto; ningún `pm2` de root fuera de las excepciones, tampoco `resurrect`; el backup previo corta si no es root; root no escribe ningún crontab fuera de la fase E; ningún texto entre `<` y `>` en un bloque) y una que cuida "Restaurar la base" (un solo `mysql`, a la base `sigev`, después del backup previo y con la app detenida); los bloques que se completan a mano frenan si se pegan sin editar (`TAREA`, `HASTA` y la fecha de la bajada de Drive); trece ediciones de documentos que habían perdido su línea en blanco final; los conteos de líneas de `docs/10` y `docs/11`; dos menciones de `pm2 restart` en `docs/10`; el crontab de `sigev` entre lo que espera a Mariano; y la regla de no traer `main` a la carpeta vieja. Lo que corrió además: 44 mutaciones sobre las pruebas (4 sobrevivían como estaban y ahora dan rojo); los dos scripts de backup, `deploy.sh`, los bloques de restaurar y varios de las fases A y H, en contenedores Ubuntu 22.04 con permisos de verdad y una MariaDB 10.11 de verdad (gpg de mentira ahí); y el archivo de Nginx y su vuelta atrás con Nginx 1.18 de verdad.
+- **Revisiones por tarea de las Tareas 1 a 3 (28/11/2026, Opus; anotadas en `progress.md`).** Lo que cambió en el plan: tres pruebas más estrictas sin cambiar el conteo (la del ecosystem mira también `env_production` y cualquier otro `env_*`; la primera del crontab fija la línea entera de cada tarea, porque la guarda "sin -f" dejaba pasar un `-f` después de la URL, `--fail` o `-o /dev/null`; el ensayo entero de `deploy.sh` corre con un `NODE_ENV=production` heredado), un caso más en la del lector del `.env` (un valor con espacios adelante), una prueba nueva que hace fallar las migraciones y la compilación (antes, con `npx prisma migrate deploy || true` pasaban todas; el archivo pasa a 65 pruebas, 63 y 2 en Windows, y suben en uno los conteos de las Tareas 3 a 8) y dos cambios en `deploy.sh` (spec, sección 13, punto 11): `leer_env` saca los espacios del principio del valor y el script hace `unset NODE_ENV` antes de `npm ci`. Ocho mutaciones, cada una en rojo en una sola prueba.
 - **Nombres:** `leer_env`, `revisar_env`, `codigo_http`, `exigir` (deploy.sh); `SIGEV_BACKUP_WORK`, `SIGEV_BACKUP_PASS_FILE`, `SIGEV_BACKUP_DATA`, `SIGEV_BACKUP_REMOTE`, `SIGEV_PREDEPLOY_DIR` (backups); `SCRIPTS`, `PREPARAR_ENSAYO`, `INFORMAR_ENSAYO`, `MENTIRAS`, `informe`, `ensayarNocturno`, `ensayarPrevio` (pruebas): con la misma grafía en todas las tareas.
