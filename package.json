@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build",
-    "start": "next start -p 3006",
+    "start": "next start -p 3006 -H 127.0.0.1",
     "lint": "eslint",
     "docs:build": "tsx scripts/docs/build-docx.ts",
     "docs:capture": "tsx scripts/docs/capture.ts",
