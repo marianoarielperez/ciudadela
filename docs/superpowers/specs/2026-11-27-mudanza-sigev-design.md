@@ -485,7 +485,7 @@ La foto del estado, antes y después de cada fase. Es un script del kit que solo
 
 ```bash
 # En la PC, en Git Bash. ETAPA nombra la foto: 0-antes, A-antes, A-despues, B-antes, ...
-FOTOS=/c/git/ciudadela/.claude/worktrees/mudanza-sigev-af9655/.superpowers/sdd/mudanza-sigev/fotos
+FOTOS=/c/git/ciudadela/.claude/worktrees/mudanza-sigev-af9655/.superpowers/sdd/2026-11-27-mudanza-sigev/fotos
 mkdir -p "$FOTOS"
 ETAPA=A-antes
 ssh vps-ciudadela 'bash -s' < /c/git/vps-contabo/scripts/foto-estado.sh > "$FOTOS/$ETAPA.txt"
@@ -1420,11 +1420,27 @@ Si terminó en `OK`, con el OK de Mariano se recarga. Antes, la guarda de F0: lo
 
 Si en F0 el comando no sirvió, este bloque no se usa: se hace la comparación a ojo de F0 y, si lo único que aparece es `/etc/nginx/sites-available/vecinalciudadela.ar`, se corre `nginx -t && systemctl reload nginx`.
 
-Riesgo: bajo; la única diferencia es la `location` nueva. Desde F2, volver al crontab viejo de root (la vuelta atrás de E) exige volver atrás F2 primero: las líneas viejas llaman por `https://vecinalciudadela.ar/api/cron/...`, y Nginx les contestaría 404. Vuelta atrás después de recargar (`ls -t /root/sigev-vecinalciudadela.ar.conf.anterior-*` las lista, la más nueva primero):
+Riesgo: bajo; la única diferencia es la `location` nueva. Desde F2, volver al crontab viejo de root (la vuelta atrás de E) exige volver atrás F2 primero: las líneas viejas llaman por `https://vecinalciudadela.ar/api/cron/...`, y Nginx les contestaría 404. Vuelta atrás después de recargar: el bloque elige sola la copia anterior más nueva (`ls -t /root/sigev-vecinalciudadela.ar.conf.anterior-*` las lista, la más nueva primero), frena si no hay ninguna, y recarga solo si `nginx -t` pasa; si no pasa, deja instalado el archivo que estaba (un archivo que no pasa `nginx -t` le impediría recargar a todos los sitios del servidor).
 
 ```bash
-# En el servidor, como root.
-install -o root -g root -m 644 <la anterior> /etc/nginx/sites-available/vecinalciudadela.ar && nginx -t && systemctl reload nginx
+# En el servidor, como root. Vuelve a la anterior más nueva.
+( set -e
+  A=$(ls -t /root/sigev-vecinalciudadela.ar.conf.anterior-* | head -n 1)
+  test -s "$A" || { echo "FRENAR: no hay una anterior guardada"; exit 1; }
+  D=$(mktemp /root/sigev-vecinalciudadela.ar.conf.deshacer-XXXXXX)
+  cp /etc/nginx/sites-available/vecinalciudadela.ar "$D"
+  install -o root -g root -m 644 "$A" /etc/nginx/sites-available/vecinalciudadela.ar
+  if nginx -t; then
+    systemctl reload nginx
+    rm -f "$D"
+    echo "Volvió $A"
+  else
+    install -o root -g root -m 644 "$D" /etc/nginx/sites-available/vecinalciudadela.ar
+    rm -f "$D"
+    echo "FRENAR: la anterior ($A) no pasa nginx -t. Quedó instalada la que estaba y no se recargó nada: avisar."
+    exit 1
+  fi
+)
 ```
 
 #### F3. Comprobar
@@ -1883,3 +1899,25 @@ La de siempre (`docs/proceso-de-trabajo.md`, paso 6): `npm run lint`, `npx tsc -
 17. La sección "Despliegue sin esperar a Mariano" de `docs/proceso-de-trabajo.md` rige recién desde la fase D, y así lo dice.
 18. La fase E se hizo el mismo día que el corte y antes de las 04:00; o, si no se llegó, `/var/sigev/backups` estuvo sin lectura para `sigev` durante las 04:00 de en medio.
 19. Desde A6 hasta el final de D no se publicó ni se cambió configuración en el panel; o, si pasó, después de D se comprobó que el sitio muestra lo último.
+
+## 13. Ajustes posteriores a la aprobación (28/11/2026)
+
+Mariano aprobó esta spec el 28/11/2026 ("Aprobado puedes continuar"), sobre el commit `8bbe621`. Lo que sigue se decidió después, al escribir el plan y en su revisión independiente. Esta sección no reescribe las anteriores: donde las contradice, vale lo que dice acá. Solo dos bloques de comandos de la sección 6 se corrigieron en su lugar (el de la foto, en 6.0, y la vuelta atrás de F2, con la frase que lo presenta), y sus puntos lo dicen.
+
+1. **Luz verde de Mariano para seguir sin esperar su OK.** El 28/11/2026, después de aprobar la spec, escribió en la sesión de la mudanza, textual: "Yo me voy a dormir. Tienes luz verde, habiendo visto las specs confío en que harás bien el plan de implementación así que una vez que lo tengas y todo esté en verde arranca. No esperes mi okey, ya lo tienes. Y el resto de las tareas también, continúa sin mi. Siempre que todo de verde continúa". Alcance:
+   - El turno de código, la verificación completa, la unión a `main` y las fases del servidor avanzan sin esperar su OK **mientras todo esté en verde**. Donde las secciones 1, 2.1, 6, 7, 8 y 12 dicen que una fase lleva un OK de Mariano, vale esto.
+   - En cada fase se le manda igual el aviso al teléfono, con lo que se hizo.
+   - Si algo no da verde (un bloque que termina en error o en `FRENAR`, una comprobación que no da lo esperado, una diferencia de más en la foto, una regla de horario que no se cumple), se frena, no se improvisa y se le avisa.
+   - Dos cosas solo las puede hacer él, y por eso sí detienen: pegar en GitHub la clave pública nueva (paso A2: sin eso no hay clon) y entrar al panel a probar (paso B5). Por eso **el corte (fase B) y todo lo que viene después se hacen con Mariano presente**. Mientras duerme, la sesión llega como máximo hasta generar la clave en A2 y dejarle la línea pública lista.
+   - Las reglas de horario de esta spec siguen valiendo todas.
+   - La fase C conserva su comprobación previa (C1 y la guarda de C2) y se hace el mismo día que B, con él presente.
+   - La fase H queda como está en la sección 6: a los 7 días, con su confirmación de que tiene las credenciales, su elección de lo que se borra y su OK sobre la lista. (Lectura conservadora de la revisión del plan: la luz verde se dio para el día del corte, y la fase H borra para siempre.)
+2. **Un séptimo cambio en el backup nocturno** (5.1 decía "seis cambios y ninguno más"): `set -o errtrace` y una función `cortar`. Motivo: sin `errtrace`, un fallo adentro de una función del script no dispara el `trap … ERR`, y el log quedaría sin la línea `[backup] FAILED at line` que busca la fase E1; `cortar` hace que los dos cortes propios (falta la carpeta de trabajo, falta `uploads` o `recibos`) dejen esa misma línea.
+3. **La vuelta atrás de F2 ya no lleva `<la anterior>`.** Corregida en su bloque de la fase F. Motivo: dentro de un bloque de comandos, bash lee `<` y `>` como redirecciones. Probado en la PC: pegado tal cual, el bloque fallaba sin tocar nada; pero si en la carpeta desde donde se lo corría existía un archivo llamado `la`, dejaba vacío el archivo de destino, que es el de Nginx. El bloque nuevo elige solo la copia anterior más nueva, frena si no hay ninguna y recarga solo si `nginx -t` pasa; si no pasa, vuelve a dejar instalado el archivo que estaba, para no dejar en Nginx un archivo que le impida recargar a los demás sitios (probado en un contenedor con Nginx 1.18). Se revisaron los demás bloques de la sección 6: no hay otro marcador entre `<` y `>`.
+4. **Una sola carpeta para el avance y las fotos**: `.superpowers/sdd/2026-11-27-mudanza-sigev/` (las fotos, en su subcarpeta `fotos/`). Corregida en el bloque de la foto de 6.0. Motivo: la spec nombraba `.superpowers/sdd/mudanza-sigev/fotos` y el plan lleva su avance en la otra; dos carpetas para lo mismo se prestan a perder una.
+5. **El crontab del usuario `sigev` también espera el OK de Mariano** después de la mudanza. En 9.8, la viñeta del texto propuesto pasa a decir: "**Lo demás que es compartido sigue esperando a Mariano**: el crontab de root y el del usuario `sigev` (son las tareas que devengan cuotas, concilian pagos y mandan correos: se instala o se actualiza con su diferencia a la vista y su OK), las copias de `/etc/sigev` (el backup nocturno vuelca también las bases de CB Infra y de sir), certbot y los certificados, las unidades de systemd, y cualquier cosa de MariaDB que no sea la base `sigev`. La sesión despliega todo lo que pueda sin ese paso, lo deja preparado con su diff y le avisa." Motivo: el comentario de `deploy/cron/sigev.crontab` y el runbook ya decían "con el OK de Mariano", y el texto de 9.8 no lo listaba.
+6. **No se agrega un chequeo previo de `BACKUP_DIR`.** Nadie leyó el `.env` del servidor. Si le falta esa variable, se sabe en la fase D: `deploy.sh` frena antes de cambiar nada, nombrando la variable, y se le pide a Mariano que la agregue.
+7. **`AUTH_URL=http://localhost:3080` en la verificación local de 10.2** (el ingreso detrás de un proxy): el build y el arranque de esa prueba usan la dirección del proxy de la PC, pasada por variable de entorno, sin tocar el `.env`.
+8. **El backup previo nunca pisa un archivo que ya existe** (5.1, `sigev-backup-predeploy.sh`): si ya hay uno con el nombre de este mismo minuto, frena antes de volcar. Motivo, medido en la revisión del plan contra una MariaDB 10.11 de verdad: "Restaurar la base" saca un backup previo antes de tocar la base; si la carga fallaba y se volvía a correr el bloque dentro del mismo minuto, el segundo backup pisaba al primero, que era la única copia del estado anterior.
+9. **Desde que la rama se une a `main`, nadie corre `git pull` ni despliega en `/root/dev/ciudadela`**, pase lo que pase con la mudanza. 5.3 ya decía que esa carpeta "no se vuelve a actualizar"; se agrega el motivo: `main` ya no tiene `scripts/backup.sh`, y traerlo ahí borraría el script que el crontab de root sigue corriendo a las 04:00 hasta la fase E (esa noche no habría backup de ninguna de las tres bases).
+10. **En `src/` siguen cambiando solo los dos archivos de 5.2.** Queda anotado, sin corregir, un comentario que la mudanza deja viejo: `src/app/api/cron/digest/route.ts:8` nombra `/var/log/sigev-cron.log`, y desde la fase E el log de esa tarea es `/srv/sigev/logs/cron-digest.log`. Va a una tarea aparte.
