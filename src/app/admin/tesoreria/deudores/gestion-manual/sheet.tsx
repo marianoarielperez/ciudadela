@@ -65,10 +65,14 @@ const W = {
   notes: "w-[16%]",
 } as const;
 
-export function ManualCollectionSheet({ rows, feeValue, printedAt }: {
+export function ManualCollectionSheet({ rows, feeValue, printedAt, reminderPaused }: {
   rows: DebtorRow[];
   feeValue: SheetFeeValue;
   printedAt: Date;
+  /** El recordatorio de vencimiento está pausado (spec pausa de correos §5.4):
+   *  "todos tienen casilla" deja de querer decir que alguien recibe el aviso.
+   *  Sólo cambia el texto del estado vacío; la lista no se toca. */
+  reminderPaused: boolean;
 }) {
   const total = rows.reduce((acc, r) => acc + (r.debt ?? 0), 0);
   // El que no tiene ni teléfono ni domicilio es el único que queda sin ningún
@@ -77,7 +81,13 @@ export function ManualCollectionSheet({ rows, feeValue, printedAt }: {
 
   if (rows.length === 0) {
     return (
-      <EmptyState description="Todos los socios con deuda tienen una casilla de correo utilizable: el recordatorio les llega solo." />
+      <EmptyState
+        description={
+          reminderPaused
+            ? "Todos los socios con deuda tienen una casilla de correo utilizable, pero el recordatorio por mail está pausado: hoy no le llega a nadie."
+            : "Todos los socios con deuda tienen una casilla de correo utilizable: el recordatorio les llega solo."
+        }
+      />
     );
   }
 

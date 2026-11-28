@@ -15,6 +15,7 @@ import { PrintButton } from "@/components/admin/print-button";
 import { Button } from "@/components/ui/button";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth/require-admin";
+import { emailPauses } from "@/lib/email/pauses";
 import { formatDateAR } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { fetchDebtors } from "@/lib/treasury/debtors";
@@ -41,7 +42,14 @@ export default async function GestionManualPage() {
     );
   }
 
-  const feeValue = await feeValueReader.current();
+  // El recordatorio de vencimiento se puede pausar y viene pausado de fábrica
+  // (spec pausa de correos §5.4): la hoja no puede decir que "les llega solo".
+  // Si la lectura falla la página NO se cae y lo trata como pausado, que es lo
+  // que haría el mailer: sin poder saber, no manda.
+  const [feeValue, reminderPaused] = await Promise.all([
+    feeValueReader.current(),
+    emailPauses.isPaused("fee_reminder").catch(() => true),
+  ]);
   // Sin filtros: la hoja es para la Comisión y tiene que traerlos a todos.
   const rows = (await fetchDebtors(prisma, {}, feeValue)).filter((r) => !r.emailUsable);
 
@@ -83,10 +91,17 @@ export default async function GestionManualPage() {
           Socios con cuotas pendientes que <strong>no</strong> tienen email utilizable: a estos el
           recordatorio de vencimiento no les llega. Deuda valuada al valor de cuota vigente
           {feeValue ? ` desde el ${formatDateAR(feeValue.validFrom)}` : ""}.
+          {reminderPaused &&
+            " El recordatorio por mail está pausado: hoy no le llega a nadie, tampoco a quienes tienen casilla."}
         </p>
       </PageHeader>
 
-      <ManualCollectionSheet rows={rows} feeValue={feeValue} printedAt={new Date()} />
+      <ManualCollectionSheet
+        rows={rows}
+        feeValue={feeValue}
+        printedAt={new Date()}
+        reminderPaused={reminderPaused}
+      />
     </div>
   );
 }

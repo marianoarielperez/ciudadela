@@ -25,7 +25,9 @@ const mocks = vi.hoisted(() => ({
   admin: vi.fn(async (): Promise<AdminDouble> => ({ ok: true, actorId: 1 })),
   fetchDebtors: vi.fn(async (): Promise<unknown[]> => []),
   current: vi.fn(async (): Promise<unknown> => null),
+  isPaused: vi.fn(async (): Promise<boolean> => false),
 }));
+vi.mock("@/lib/email/pauses", () => ({ emailPauses: { isPaused: mocks.isPaused } }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/auth/require-admin", () => ({ requireAdmin: mocks.admin }));
 vi.mock("@/lib/treasury/fee-values", () => ({ feeValueReader: { current: mocks.current } }));
@@ -65,8 +67,14 @@ const debtor = (over: Partial<DebtorRow> = {}): DebtorRow => ({
   ...over,
 });
 
-const sheet = (rows: DebtorRow[], feeValue: { validFrom: Date } | null = { validFrom: new Date("2026-07-01T12:00:00Z") }) =>
-  renderToStaticMarkup(createElement(ManualCollectionSheet, { rows, feeValue, printedAt: PRINTED_AT }));
+const sheet = (
+  rows: DebtorRow[],
+  feeValue: { validFrom: Date } | null = { validFrom: new Date("2026-07-01T12:00:00Z") },
+  reminderPaused = false,
+) =>
+  renderToStaticMarkup(
+    createElement(ManualCollectionSheet, { rows, feeValue, printedAt: PRINTED_AT, reminderPaused }),
+  );
 
 /** Los encabezados de la tabla, en orden. Es la lista de lo que sale impreso:
  *  una columna nueva no puede aparecer sin que este test lo diga. */
@@ -205,6 +213,21 @@ describe("ManualCollectionSheet: qué sale impreso", () => {
     expect(html).not.toContain("<thead");
     expect(html).not.toContain("Teléfono");
   });
+
+  it("sin nadie que contactar y con el recordatorio pausado no dice que les llega solo", () => {
+    // Con el recordatorio pausado (el estado de fábrica) "todos tienen casilla"
+    // ya no quiere decir que alguien reciba el aviso: la hoja no puede afirmarlo.
+    const html = sheet([], { validFrom: new Date("2026-07-01T12:00:00Z") }, true);
+    expect(html).toContain(
+      "Todos los socios con deuda tienen una casilla de correo utilizable, pero el recordatorio por mail está pausado: hoy no le llega a nadie.",
+    );
+    expect(html).not.toContain("les llega solo");
+    expect(html).not.toContain("<thead");
+  });
+
+  it("la pausa no cambia la lista: con filas, la hoja sale igual", () => {
+    expect(columns(sheet([debtor()], undefined, true))).toEqual(COLUMNS);
+  });
 });
 
 describe("GestionManualPage: a quién lista y quién puede verla", () => {
@@ -221,6 +244,43 @@ describe("GestionManualPage: a quién lista y quién puede verla", () => {
     expect(html).toContain("Sin casilla");
     expect(html).not.toContain("Con casilla");
     expect(html).toContain("1 socio para contactar");
+  });
+
+  it("sin pausa, la bajada queda como siempre y no menciona la pausa", async () => {
+    mocks.isPaused.mockResolvedValueOnce(false);
+    mocks.fetchDebtors.mockResolvedValueOnce([debtor()]);
+    const html = renderToStaticMarkup(await GestionManualPage());
+    expect(vi.mocked(mocks.isPaused)).toHaveBeenCalledWith("fee_reminder");
+    expect(html).toContain("a estos el");
+    expect(html).toContain("recordatorio de vencimiento no les llega");
+    expect(html).not.toContain("está pausado");
+  });
+
+  it("con el recordatorio pausado, la bajada lo dice después de la oración de siempre", async () => {
+    mocks.isPaused.mockResolvedValueOnce(true);
+    mocks.fetchDebtors.mockResolvedValueOnce([debtor()]);
+    const html = renderToStaticMarkup(await GestionManualPage());
+    expect(html).toContain("recordatorio de vencimiento no les llega");
+    expect(html).toContain(
+      "El recordatorio por mail está pausado: hoy no le llega a nadie, tampoco a quienes tienen casilla.",
+    );
+  });
+
+  it("con la pausa y la lista vacía, el estado vacío tampoco dice que les llega solo", async () => {
+    mocks.isPaused.mockResolvedValueOnce(true);
+    mocks.fetchDebtors.mockResolvedValueOnce([]);
+    const html = renderToStaticMarkup(await GestionManualPage());
+    expect(html).toContain("el recordatorio por mail está pausado: hoy no le llega a nadie.");
+    expect(html).not.toContain("les llega solo");
+  });
+
+  it("si la lectura de la pausa falla, la página no se cae y lo trata como pausado", async () => {
+    // Misma dirección que el mailer, que no manda cuando no puede saber.
+    mocks.isPaused.mockRejectedValueOnce(new Error("db caída"));
+    mocks.fetchDebtors.mockResolvedValueOnce([debtor()]);
+    const html = renderToStaticMarkup(await GestionManualPage());
+    expect(html).toContain("Skardius, Ana");
+    expect(html).toContain("El recordatorio por mail está pausado");
   });
 
   it("pide la lista SIN filtros: la hoja es para la Comisión y va completa", async () => {
