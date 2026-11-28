@@ -179,7 +179,7 @@ Cuatro cosas que no avisan si están mal:
   publica canonicals a otra dirección y se desindexa solo.
 - **`ALLOW_LOCALHOST_BASE_URL` no puede estar activa.** Es una escotilla para el
   build local que desactiva la guarda que impide justamente ese error.
-  `grep ALLOW_LOCALHOST_BASE_URL .env` no debe devolver ninguna línea sin `#`.
+  La comprobación (`docs/infra/runbook.md`, 4.6, corrida como `sigev`) tiene que dar 0.
 - **`UPLOADS_DIR` tiene que estar.** Si falta, la app cae en silencio a
   `./uploads` dentro del directorio del repo: las portadas de noticias se
   escriben ahí y se pierden en el próximo deploy, sin ningún error.
@@ -300,8 +300,7 @@ que la fase 4B dejó hecho.
 panel hasta terminar. Una solicitud que entre en el medio es de un vecino de verdad
 y se la lleva puesta el rearmado.
 
-**Paso 1 — Backup cifrado, verificado.** El de 4.1, pero además el tar de archivos,
-que ningún otro backup cubre:
+**Paso 1 — Backup cifrado, verificado.** Como el backup previo de entonces, más el tar de archivos, que el previo no cubre:
 
 ```bash
 export STAMP=$(date +%F)
@@ -850,8 +849,8 @@ cabeceras que sólo se puede hacer contra el servidor.
   número ya se le comunicó a alguien, cambió; decidirlo antes, no descubrirlo cuando un
   vecino llame.
 
-`npx prisma migrate deploy` aplica las que falten, en orden, en el mismo comando de
-siempre. No hay nada que correr a mano. Después de la tercera, **una verificación de
+`deploy/scripts/deploy.sh` aplica las que falten, en orden (corre `npx prisma migrate deploy` como `sigev`).
+No hay nada que correr a mano. Después de la tercera, **una verificación de
 dos líneas** que cierra la única rama silenciosa del backfill (que la variable de
 sesión no sobreviva entre sentencias y el `sql_mode` no sea estricto):
 

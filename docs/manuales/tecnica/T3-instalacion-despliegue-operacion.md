@@ -32,9 +32,9 @@ Dos advertencias que valen para todo el documento:
 - **Hay un solo entorno desplegado**, `vecinalciudadela.ar`. El staging
   `sigev.redaccion.ar` se dio de baja el 20/08/2026. Lo que digan `docs/03`, `docs/09` y
   `docs/10` sobre dos entornos es historia.
-- **Los comandos de servidor no se improvisan.** Los que están acá se copiaron de
-  `docs/10`, de `docs/11` o de los scripts del repositorio. Un comando inventado contra una
-  base con 278 socios reales es un incidente.
+- **Los comandos de servidor no se improvisan.** Viven en `docs/infra/runbook.md`, y los
+  pocos que aparecen acá se copiaron de ahí, de `docs/10` o de los archivos de `deploy/`. Un
+  comando inventado contra una base con 278 socios reales es un incidente.
 
 ---
 
@@ -283,7 +283,7 @@ llave.
 Hay una cuarta forma de configuración que no vive acá: el **valor de la cuota**. Desde el
 Módulo 4 la tabla `fee_values` es la única fuente de montos y los planes de Mercado Pago
 son referencia. Un valor nuevo se registra desde Configuración → Tesorería y **nunca se
-edita**: se asienta otro encima, como un acta (runbook 10.1).
+edita**: se asienta otro encima, como un acta (capítulo 10.1).
 
 ## Dónde está en el código
 
@@ -351,9 +351,9 @@ Plan gratuito, con proxy activo. Ahí viven el DNS, el certificado de origen pro
 dominio y el encabezado de transporte estricto, que se prende en SSL/TLS → Edge
 Certificates. Tres consecuencias operativas:
 
-1. **Corta la conexión al origen a los ~100 segundos y devuelve 524.** Un 524 en el log de
-   una tarea programada **no** significa que la corrida no haya pasado: la verdad está en la
-   tabla de corridas.
+1. **Corta la conexión al origen a los ~100 segundos y devuelve 524**, a cualquier pedido
+   que entre desde internet. Las tareas programadas ya no pasan por ahí: llaman a la
+   aplicación por `127.0.0.1` (capítulos 6.1 y 6.2).
 2. **El firewall de aplicación puede bloquear una subida sin dejar rastro en el servidor.**
    Es el capítulo 9.3.
 3. Las portadas de noticias se sirven por una ruta pública con caché inmutable, así que el
@@ -583,7 +583,7 @@ Dos reglas de lectura del log:
   último día del mes, no hay novedades— **no escriben fila**, a propósito: la pantalla de
   salud muestra la última corrida **efectiva**, y 29 filas vacías por mes taparían la única
   que importa.
-- **Lo que pasó de verdad está en la tabla de corridas.** Hasta noviembre de 2026 las
+- **Lo que pasó de verdad está en la tabla de corridas.** Hasta la mudanza al usuario `sigev` las
   tareas se llamaban por el dominio, y Cloudflare cortaba a los ~100 segundos con un 524
   aunque la corrida siguiera en el servidor. Llamando por `127.0.0.1` ese corte ya no
   existe.
@@ -658,8 +658,9 @@ Tres decisiones del script que conviene conocer:
 - **No crea ninguna carpeta.** Como root, una carpeta nueva quedaría de root y la aplicación
   perdería la escritura.
 - **En la carpeta de trabajo sólo quedan archivos cifrados.** La aplicación puede leer esa
-  carpeta, por el sello, y los volcados sin cifrar de las otras dos bases nunca pasan por
-  ahí.
+  carpeta, por el sello. Los volcados sin cifrar de las tres bases existen sólo mientras dura
+  la corrida, en una subcarpeta `.trabajo-*` de root que la aplicación no puede abrir y que
+  se borra siempre al salir.
 
 No tiene candado: dos corridas a la vez pisarían los mismos archivos. A mano se corre lejos
 de las 04:00. **El previo a cada despliegue** es el del capítulo 5.2.
@@ -728,7 +729,7 @@ las dos horas abierta) y **Nunca corrió**.
 
 | Lo que dice la pantalla | Qué significa | Qué hacer |
 |---|---|---|
-| Devengo en "Nunca corrió" y ya pasó un día 1 | La línea del crontab de `sigev` falta o falló | Mirar el crontab y el log de la tarea; correr la escotilla (runbook 10.2) |
+| Devengo en "Nunca corrió" y ya pasó un día 1 | La línea del crontab de `sigev` falta o falló | Mirar el crontab y el log de la tarea; correr la escotilla (capítulo 10.2) |
 | Una tarea en "Terminó con errores" | Cerró en 207 | Abrir el resumen de la corrida, que dice qué ítem falló |
 | Una tarea en "Quedó colgada" | Empezó y el proceso murió | Revisar el log de la aplicación de esa hora; volver a correrla si tiene escotilla |
 | Backup "sin configurar" | Falta `BACKUP_DIR` | Agregarla y volver a desplegar: el script de despliegue la exige |
@@ -736,7 +737,7 @@ las dos horas abierta) y **Nunca corrió**.
 | Backup "no se puede leer" | El sello está pero la aplicación no tiene permiso | Lo roto son los permisos de la pantalla, **no** el backup: la carpeta tiene que ser legible por el grupo `sigev` y el sello, por todos |
 | Bandeja con filas pendientes | Cobros que no se pudieron imputar | Resolverlos desde Tesorería → Sin conciliar; es trabajo normal, no una falla |
 | Firmas rechazadas en 24 h | El secreto del webhook no coincide con el panel de Mercado Pago | Cotejar las dos solapas del panel contra el archivo de entorno |
-| Avisos fallidos o recibos sin enviar | Fallos reales de envío, con su **código**, o envíos diferidos por el tope de correos | Reenviar desde la propia pantalla o desde el recibo (runbook 10.5) |
+| Avisos fallidos o recibos sin enviar | Fallos reales de envío, con su **código**, o envíos diferidos por el tope de correos | Reenviar desde la propia pantalla o desde el recibo (capítulo 10.5) |
 
 Un punto que ahorra un susto: **un bloqueo por lista blanca de correo no es un fallo**. Se
 cuenta aparte y no escribe fila roja. Si contara, en producción —donde la lista sigue
@@ -757,7 +758,7 @@ puesta— una sola corrida dejaría unas 160 filas rojas y la pantalla nacería 
 |---|---|---|
 | Aplicación | `sudo -u sigev -H bash -lc 'pm2 logs sigev --lines 50 --nostream'` | Errores y avisos del servidor |
 | Tareas programadas | Los archivos `cron-*.log` de `/srv/sigev/logs/`, uno por tarea | Dos líneas por corrida: la fecha, y la respuesta con su código |
-| Backup nocturno | `/var/log/sigev-backup.log` | Una línea por noche: si terminó bien o en qué línea se cortó |
+| Backup nocturno | `/var/log/sigev-backup.log` | Por noche, `[backup] OK` con la fecha; si se cortó, `[backup] FAILED at line …`, con el motivo o el error del paso que falló |
 | Despliegues | Los archivos `sigev-deploy-*.log` de `/root/` | La salida entera de cada despliegue |
 | Corridas | Pantalla de salud, o la tabla `cron_runs` | Cada corrida efectiva con su resumen |
 | Webhooks | Tabla `webhook_events` | **Todo** aviso crudo recibido, con asunto, cuerpo, resultado y error |

@@ -365,11 +365,12 @@ es de un vecino. El circuito de pagos se prueba en un entorno local contra el mo
 proveedor. El sitio está publicado pero no difundido, y el alta web y la categoría colaborador
 están apagadas por configuración.
 
-Del entorno del servidor —qué variables están definidas, qué líneas tiene el crontab, qué llaves
-de configuración están encendidas— el repositorio no dice nada, y varias de esas respuestas
-cambian por completo el comportamiento del sistema. Hay procedimientos de verificación posterior
-al despliegue en las secciones 4.9, 4.10 y 4.11 del runbook: ejecutarlos es la forma más rápida
-de confirmar el punto de partida.
+Del entorno del servidor —qué variables están definidas, qué llaves de configuración están
+encendidas— el repositorio no dice nada, y varias de esas respuestas cambian por completo el
+comportamiento del sistema. El crontab sí tiene su fuente en el repositorio
+(`deploy/cron/sigev.crontab`), pero lo instalado se comprueba en el servidor. Hay procedimientos
+de verificación posterior al despliegue en `docs/10` §4.9, §4.10 y §4.11: ejecutarlos es la
+forma más rápida de confirmar el punto de partida.
 
 ## Lo que queda pendiente
 
@@ -397,7 +398,7 @@ sembró y se limpió varias veces, tiene fichas inventadas y series reiniciadas.
 ## Dónde está en el código
 
 La lista de migraciones está en `prisma/migrations`. La verificación posterior a cada despliegue
-vive en `docs/10-runbook-dominio-productivo.md`, y el checklist de lanzamiento, al final de
+vive en `docs/10-runbook-dominio-produccion.md`, y el checklist de lanzamiento, al final de
 `docs/07-plan-de-etapas.md`.
 
 # 6. Cómo se desarrolló

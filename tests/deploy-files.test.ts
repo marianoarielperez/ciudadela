@@ -1144,6 +1144,24 @@ describe("docs/infra/runbook.md", () => {
       expect(lineas.filter((linea) => patron.test(linea)), nombre).toEqual([]);
     }
     expect(runbook()).toContain("systemctl reload nginx");
+    // Ningún grep, sed, awk... muestra un valor del .env, de la cabecera o de una clave. Pasan solo las tres lecturas
+    // de 4.6: un conteo, los nombres de las variables (sin el valor) y la de las dos variables de las cuentas de
+    // prueba, cuyo valor no es un secreto. Un grep -o con otro patrón sí puede mostrar un valor.
+    const sinLecturasQueNoMuestran = (linea: string) =>
+      linea
+        .replace(/\bgrep -c '[^']*' \S+/g, "")
+        .replace(/\bgrep -o '\^\[A-Z_\]\[A-Z0-9_\]\*=' \S+/g, "")
+        .replace(/\bgrep -n 'SEED_TEST_USERS\\\|SEED_ALLOW_TEST_USERS' \S+/g, "");
+    expect(
+      lineas
+        .map(sinLecturasQueNoMuestran)
+        .filter((linea) => /(\.env|\.cron-header|\.sigev_backup_pass|\.sigev-cron-secret)\b/.test(linea) && /\b(grep|sed|awk|cut|strings|xxd|od)\b/.test(linea)),
+    ).toEqual([]);
+    // Nginx se recarga solo después de un nginx -t, en el mismo bloque.
+    for (const bloque of bloques(runbook())) {
+      const i = bloque.indexOf("systemctl reload nginx");
+      if (i >= 0) expect(bloque.slice(0, i), bloque.slice(0, 80)).toContain("nginx -t");
+    }
     // El crontab de root es compartido: fuera de la mudanza (fase E) root solo lo lee (crontab -l). El único
     // crontab que la operación instala o borra es el de sigev, con `sudo -u sigev crontab ...`.
     const escribeUnCrontabComoRoot = (linea: string) => {
@@ -1241,6 +1259,11 @@ describe("docs/infra/runbook.md", () => {
     const despliegues = lineas.filter((linea) => /\bbash \/srv\/sigev\/app\/deploy\/scripts\/deploy\.sh/.test(linea));
     expect(despliegues.length).toBeGreaterThanOrEqual(4);
     for (const linea of despliegues) expect(linea.trim()).toBe('nohup sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh > "$L" 2>&1 < /dev/null &');
+    // Y ninguna otra forma de lanzarlo (sin bash, sin nohup, sin sudo): toda línea que nombra deploy.sh es esa misma,
+    // salvo las que solo comprueban que el archivo existe.
+    const sinMensajes = (linea: string) => linea.replace(/\b(echo|volver|frenar) "[^"]*"/g, "");
+    const lanzan = lineas.map(sinMensajes).filter((linea) => /deploy\/scripts\/deploy\.sh/.test(linea) && !/\b(test -f|cat-file -e)\b|^\s*for f in /.test(linea));
+    for (const linea of lanzan) expect(linea.trim()).toBe('nohup sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh > "$L" 2>&1 < /dev/null &');
     expect(lineas.filter((linea) => linea.trim().startsWith("/etc/sigev/backup.sh"))).toEqual([]);
     expect(lineas.filter((linea) => linea.trim().startsWith("nohup /etc/sigev/backup.sh ")).length).toBeGreaterThanOrEqual(2);
   });
@@ -1320,6 +1343,13 @@ describe("docs/infra/runbook.md", () => {
     expect(leer("deploy", "cron", "sigev.crontab")).toContain("-H @/srv/sigev/.cron-header");
     expect(texto).toContain("-H @/srv/sigev/.cron-header");
     expect(texto).toContain("pm2 start deploy/ecosystem.config.cjs && pm2 save");
+    // Las rutas de datos que los bloques dan por sabidas, en los archivos de deploy/ que las fijan.
+    for (const tarea of ["accrual", "reconcile", "digest", "applications", "reminder"]) {
+      expect(leer("deploy", "cron", "sigev.crontab")).toContain(`>> /srv/sigev/logs/cron-${tarea}.log 2>&1`);
+    }
+    expect(leer("deploy", "backup", "sigev-backup-predeploy.sh")).toContain("DEST=${SIGEV_PREDEPLOY_DIR:-/var/backups/sigev-predeploy}");
+    expect(leer("deploy", "backup", "sigev-backup.sh")).toContain("WORK=${SIGEV_BACKUP_WORK:-/var/sigev/backups}");
+    expect(leer("deploy", "ecosystem.config.cjs")).toContain("cwd: '/srv/sigev/app'");
     // Restaurar la base: lo único que carga un volcado lo carga en la base sigev, y una sola vez. Los dos bloques
     // (el que comprueba y el que restaura) frenan si el archivo no es un volcado de sigev. El que restaura copia el
     // archivo aparte ANTES del backup previo (que conserva los últimos 10 y puede borrarlo), saca el previo, detiene
@@ -1454,14 +1484,110 @@ describe("docs/infra/runbook.md", () => {
       expect(cortar(env).salida.at(-1)).toBe("Listo: GET / 200 con la app nueva");
     }
   });
+
+  // Los bloques que despliegan (el de 4.1 y los dos de 4.2) y el que restaura la base (4.8), corridos con programas de
+  // mentira. Para correrlos acá, el backup previo y el log de /root pasan a la carpeta de la prueba y el despliegue no
+  // va de fondo; el resto del bloque, tal cual. sudo contesta la rama (RAMA; vacía es el HEAD separado) y pgrep, si hay
+  // un despliegue (DESPLEGANDO) o un backup (RESPALDANDO) en curso.
+  const MENTIRAS_DE_LA_OPERACION: Record<string, string> = {
+    date: 'case "$1" in +%d) echo "${DIA:-15}" ;; +%H) echo "${HORA:-14}" ;; +%M) echo "${MINUTO:-00}" ;; *) echo "2026-12-15-140000" ;; esac',
+    pgrep: 'case "$*" in *"[d]eploy/scripts/deploy.sh"*) [ -n "${DESPLEGANDO:-}" ] ;; *"[/]etc/sigev/backup"*) [ -n "${RESPALDANDO:-}" ] ;; *) exit 1 ;; esac',
+    sudo: [
+      'echo "sudo $*" >> "$LLAMADAS"',
+      'case "$*" in *" symbolic-ref "*) if [ -n "${RAMA-main}" ]; then echo "${RAMA-main}"; else exit 1; fi ;; esac',
+      "exit 0",
+    ].join("\n"),
+    nohup: 'echo "nohup $*" >> "$LLAMADAS"',
+    "backup-predeploy": 'echo "backup-predeploy" >> "$LLAMADAS"; echo "[backup-predeploy] OK"',
+  };
+  const correrDeLaOperacion = (bloque: string, env: Record<string, string> = {}) =>
+    enCarpetaTemporal((carpeta) => {
+      const aca = bloque
+        .replaceAll("/etc/sigev/backup-predeploy.sh", "backup-predeploy")
+        .replaceAll("L=/root/", "L=./")
+        .replaceAll(' 2>&1 < /dev/null &\n', " 2>&1 < /dev/null\n");
+      expect(aca).not.toMatch(/\/etc\/sigev\/backup-predeploy|L=\/root\/| < \/dev\/null &/);
+      programasDeMentira(carpeta, MENTIRAS_DE_LA_OPERACION);
+      writeFileSync(path.join(carpeta, "bloque.sh"), aca);
+      const r = bash(
+        ': > llamadas; export LLAMADAS="$PWD/llamadas" PATH="$PWD/bin:$PATH"; bash bloque.sh > salida.txt 2>&1; ESTADO=$?; echo "@@estado"; echo "$ESTADO"; echo "@@salida"; cat salida.txt; echo "@@llamadas"; cat llamadas',
+        carpeta,
+        env,
+      );
+      const s = secciones(r.stdout);
+      return { estado: s.estado?.[0], salida: s.salida ?? [], llamadas: s.llamadas ?? [] };
+    });
+
+  it.skipIf(!BASH)(
+    conBash("desplegar, volver atrás y restaurar la base frenan antes de cambiar nada: el día 1, cerca de una tarea, fuera de main, o con un despliegue o un backup en curso"),
+    () => {
+      const subseccion = (numero: string) => {
+        const texto = runbook();
+        const desde = texto.indexOf(`\n### ${numero} `);
+        return desde < 0 ? "" : texto.slice(desde, texto.indexOf("\n### ", desde + 1));
+      };
+      const despliegan = (numero: string) => bloques(subseccion(numero)).filter((bloque) => bloque.includes("deploy/scripts/deploy.sh >"));
+      const [desplegar, ...otros41] = despliegan("4.1");
+      const [volverAtras, volverANormal, ...otros42] = despliegan("4.2");
+      const restaurar = bloques(subseccion("4.8")).filter((bloque) => bloque.includes("REEMPLAZA la base sigev"));
+      expect([otros41.length, otros42.length, restaurar.length]).toEqual([0, 0, 1]);
+      expect(volverAtras).toContain("  COMMIT=PEGAR_COMMIT\n");
+      expect(volverANormal).toContain(" checkout main\n");
+
+      const LANZA = "nohup sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh";
+      /** Termina en 1, con el mensaje, y sin haber llamado al backup previo, a git checkout, a pm2 ni al despliegue. */
+      const frena = (bloque: string, env: Record<string, string>, mensaje: string) => {
+        const r = correrDeLaOperacion(bloque, env);
+        expect(r.estado, mensaje).toBe("1");
+        expect(r.salida.at(-1), mensaje).toContain(mensaje);
+        expect(r.llamadas.filter((linea) => /^(backup-predeploy|nohup)\b| checkout |\bpm2\b/.test(linea)), mensaje).toEqual([]);
+      };
+
+      // Desplegar (4.1).
+      expect(correrDeLaOperacion(desplegar).llamadas).toEqual(["sudo -u sigev -H git -C /srv/sigev/app symbolic-ref -q --short HEAD", "backup-predeploy", LANZA]);
+      frena(desplegar, { DIA: "01" }, "FRENAR: hoy es día 1");
+      frena(desplegar, { HORA: "03", MINUTO: "50" }, "FRENAR: es a 10 minutos de una tarea programada");
+      frena(desplegar, { HORA: "00", MINUTO: "10" }, "FRENAR: es a 20 minutos de una tarea programada");
+      frena(desplegar, { HORA: "08", MINUTO: "20" }, "FRENAR: es a 15 minutos de una tarea programada");
+      frena(desplegar, { RAMA: "" }, "FRENAR: /srv/sigev/app no está en main");
+      frena(desplegar, { DESPLEGANDO: "1" }, "FRENAR: ya hay un despliegue en curso");
+      // Justo a 30 minutos, o cruzando la medianoche lejos de las 00:30, deja pasar.
+      for (const env of [{ HORA: "04", MINUTO: "30" }, { HORA: "23", MINUTO: "50" }]) {
+        expect(correrDeLaOperacion(desplegar, env).llamadas.at(-1)).toBe(LANZA);
+      }
+
+      // Volver atrás (4.2) es una emergencia: no mira el día ni la hora, pero no se cruza con otro despliegue.
+      frena(volverAtras, { DESPLEGANDO: "1" }, "FRENAR: hay un despliegue en curso");
+      expect(correrDeLaOperacion(volverAtras, { DIA: "01", HORA: "03", MINUTO: "50" }).llamadas.slice(-3)).toEqual([
+        "backup-predeploy",
+        "sudo -u sigev -H git -C /srv/sigev/app checkout --detach PEGAR_COMMIT",
+        LANZA,
+      ]);
+
+      // Volver a la versión normal (4.2) es un despliegue común, y es el que vuelve a main: no pide estar en main.
+      frena(volverANormal, { DESPLEGANDO: "1" }, "FRENAR: hay un despliegue en curso");
+      frena(volverANormal, { DIA: "01" }, "FRENAR: hoy es día 1");
+      frena(volverANormal, { HORA: "09", MINUTO: "45" }, "FRENAR: es a 15 minutos de una tarea programada");
+      expect(correrDeLaOperacion(volverANormal, { RAMA: "" }).llamadas).toEqual(["backup-predeploy", "sudo -u sigev -H git -C /srv/sigev/app checkout main", LANZA]);
+
+      // Restaurar la base (4.8): ni con un despliegue ni con un backup en curso. Sin ninguno de los dos sigue a sus
+      // comprobaciones, y acá frena en la primera (el archivo de PEGAR_ARCHIVO no existe), sin haber llamado a nada.
+      const [restaurarLaBase] = restaurar;
+      frena(restaurarLaBase, { DESPLEGANDO: "1" }, "FRENAR: hay un despliegue en curso");
+      frena(restaurarLaBase, { RESPALDANDO: "1" }, "FRENAR: hay un backup corriendo");
+      const sinNadaEnCurso = correrDeLaOperacion(restaurarLaBase);
+      expect(sinNadaEnCurso.salida.at(-1)).toBe("FRENAR: no existe /var/backups/sigev-predeploy/PEGAR_ARCHIVO");
+      expect(sinNadaEnCurso.llamadas).toEqual([]);
+    },
+  );
 });
 
 // ───────────────────────────── docs/10 y docs/11 ─────────────────────────────
 
 describe("docs/10 y docs/11: los comandos viejos no quedan para copiar", () => {
-  /** Lo que se puede copiar y pegar de un documento: los bloques con cerco y las líneas con sangría de código. */
+  /** Lo que se puede copiar y pegar de un documento: los bloques con cerco (también dentro de una cita) y las líneas con sangría de código. */
   const copiable = (texto: string) => {
-    const cerco = /^ *```[^\n]*\n([\s\S]*?)^ *```/gm;
+    const cerco = /^(?:> ?)* *```[^\n]*\n([\s\S]*?)^(?:> ?)* *```/gm;
     const cercados = [...texto.matchAll(cerco)].map((m) => m[1]);
     const sangrados = texto
       .replace(cerco, "")
@@ -1478,10 +1604,15 @@ describe("docs/10 y docs/11: los comandos viejos no quedan para copiar", () => {
     expect(pegable).not.toMatch(/pm2 restart sigev|git pull --ff-only && npm ci|bash deploy\.sh/);
     // La carpeta vieja, el secreto en la línea de comandos y las tareas llamadas por internet.
     expect(pegable).not.toContain("/root/dev/ciudadela");
-    expect(pegable).not.toMatch(/Bearer \$\(cat|\/root\/\.sigev-cron-secret|https:\/\/vecinalciudadela\.ar\/api\/cron\//);
-    // Todo pm2 que queda para copiar corre como sigev.
+    expect(pegable).not.toMatch(/Bearer \$\(cat|\/root\/\.sigev-cron-secret|https:\/\/vecinalciudadela\.ar\/api\/cron\b/);
+    expect(pegable).not.toMatch(/\/var\/log\/sigev-cron\.log|scripts\/backup\.sh|crontab -e/);
+    // Todo pm2 que queda para copiar corre como sigev: adentro de las comillas del sudo.
     for (const linea of pegable.split("\n").filter((una) => /\bpm2\s+\w/.test(una))) {
-      expect(linea, linea.trim()).toContain("sudo -u sigev -H bash -lc '");
+      expect(linea.replace(/sudo -u sigev -H bash -lc '[^']*'/g, ""), linea.trim()).not.toMatch(/\bpm2\s+\w/);
+    }
+    // Lo que toca la carpeta de la app o corre npm/npx, también como sigev.
+    for (const linea of pegable.split("\n").filter((una) => /\/srv\/sigev\/app|\bnpx\s|\bnpm\s/.test(una))) {
+      expect(linea, linea.trim()).toMatch(/^[>\s]*sudo -u sigev -H /);
     }
     // Y dicen dónde están los comandos de hoy.
     expect(texto).toContain("docs/infra/runbook.md");

@@ -675,4 +675,4 @@ solicitudes contados como procesos); **T7 — Seguridad, privacidad y calidad**.
 De la documentación original: `docs/02-marco-estatutario.md`, con las reglas `REG-xx` que se
 citan acá; `docs/04-modelo-de-datos.md`, la especificación acordada con el cliente, anterior
 al código y en varios puntos superada —donde difieran, manda el esquema—; y
-`docs/10-runbook-dominio-produccion.md` §4.1 y §4.9 a §4.11.
+`docs/infra/runbook.md` (4.1, el despliegue) y `docs/10-runbook-dominio-produccion.md` §4.9 a §4.11.

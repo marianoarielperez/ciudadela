@@ -78,6 +78,8 @@ staging es historia y no describe el estado actual.
 > agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
 > lo que rige y los comandos están en `docs/infra/runbook.md`.
 
+> Siguen valiendo, tal cual, las subsecciones «PM2 corre en UN SOLO PROCESO» y «Variables que se hornean en el build».
+
 Git-based, igual al patrón establecido en el VPS:
 
 1. Desarrollo local en Windows (Claude Code). Commit + push a repo privado de GitHub.

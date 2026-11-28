@@ -85,7 +85,7 @@ Un despliegue normal no cambia nada en la foto. Cualquier diferencia que no sea 
 
 ## 3. La mudanza
 
-Es el procedimiento con el que SIGeV pasa del PM2 de root a su usuario propio, tal como lo aprobó Mariano el 28/11/2026 (`docs/superpowers/specs/2026-11-27-mudanza-sigev-design.md`; cuando esta sección dice "el diseño", es esa spec). Las fases 0 y de la A a la G se hacen el día del corte; la H, a los 7 días. Hecha la fase H, esta sección queda como historia: la operación de todos los días es la sección 4.
+Es el procedimiento con el que SIGeV pasa del PM2 de root a su usuario propio, tal como lo aprobó Mariano el 28/11/2026 (`docs/superpowers/specs/2026-11-27-mudanza-sigev-design.md`; cuando esta sección dice "el diseño", es esa spec). Las fases 0 y de la A a la G se pueden hacer el día del corte; el paso A1 y el primer bloque de A2 pueden hacerse antes (spec, sección 13); la H, a los 7 días. Hecha la fase H, esta sección queda como historia: la operación de todos los días es la sección 4.
 
 Donde esta sección dice que una fase lleva el OK de Mariano, vale lo que él decidió el 28/11/2026, después de aprobar el diseño (sección 13 de la spec): mientras todo dé verde, las fases avanzan sin esperar ese OK, con un aviso suyo en cada una. Lo que solo él puede hacer sí lo espera (pegar la clave en GitHub en A2, probar el panel en B5, y todo lo de la fase H), y del corte en adelante se hace con él presente. Si algo no da verde, se frena y se le avisa.
 
@@ -1289,7 +1289,7 @@ Según hasta qué fase se llegó. Los comandos completos están en cada paso de 
 El despliegue lo hace `deploy/scripts/deploy.sh`, corrido como `sigev`. En orden, y frenando ante el primer error: revisa el `.env` (`UPLOADS_DIR`, `RECEIPTS_DIR` y `BACKUP_DIR`), `git pull --ff-only`, `npm ci`, `npx prisma migrate deploy`, la semilla (`NODE_ENV=production npx prisma db seed`), borra `.next/cache/fetch-cache`, `npm run build`, `pm2 startOrReload deploy/ecosystem.config.cjs --update-env`, `pm2 save`, y comprueba que `/` e `/ingresar` responden 200, que la guarda de las tareas responde 401 sin secreto y 400 a la sonda con la cabecera, y que el 3006 escucha solo en `127.0.0.1`.
 
 - Frena **antes de cambiar nada** si el `.env` está mal. El error nombra la variable y dice "No se cambió nada".
-- **Mientras compila (uno a tres minutos) el sitio puede dar errores**: la app vieja sigue en PM2, pero ya sin sus archivos. Se despliega en un horario tranquilo, a más de 30 minutos de una tarea programada (00:30, 03:17, 04:00, 07:30, 08:05 y 10:00) y nunca el día 1.
+- **Mientras compila (uno a tres minutos) el sitio puede dar errores**: la app vieja sigue en PM2, pero ya sin sus archivos. Se despliega en un horario tranquilo, a más de 30 minutos de una tarea programada (00:30, 03:17, 04:00, 07:30, 08:05 y 10:00) y nunca el día 1: el bloque de desplegar lo comprueba y, si no se cumple, frena sin cambiar nada.
 - Quien tenía el panel abierto tiene que recargar la página.
 - `deploy.sh` corre de principio a fin **la versión que había antes** de su `git pull` (bash ya la leyó). Si el cambio trae un `deploy.sh` nuevo, primero se trae el código y recién después se despliega: así corre el nuevo.
 - Lo que cambie en `deploy/` fuera del código de la app (el crontab, los scripts de backup, el archivo de Nginx) **no se aplica con el despliegue**: son pasos aparte (4.7, 4.8 y 4.9).
@@ -1310,11 +1310,20 @@ Si en esa lista aparece `deploy/scripts/deploy.sh`, se trae el código antes de 
 sudo -u sigev -H git -C /srv/sigev/app pull --ff-only
 ```
 
-Después, la foto de antes (sección 2) y el despliegue. El backup previo va **siempre**, haya o no migración, y si falla no se despliega. El despliegue corre con `nohup` y su salida va a un log de `/root`: si se corta la luz o la sesión SSH, sigue hasta el final.
+Después, la foto de antes (sección 2) y el despliegue. Antes de cambiar nada, el bloque frena si es día 1, si está a menos de 30 minutos de una tarea programada, si `/srv/sigev/app` no está en `main` (queda así después de una vuelta atrás, 4.2: se vuelve con el segundo bloque de esa sección, no con este) o si ya hay un despliegue en curso. El backup previo va **siempre**, haya o no migración, y si falla no se despliega. El despliegue corre con `nohup` y su salida va a un log de `/root`: si se corta la luz o la sesión SSH, sigue hasta el final.
 
 ```bash
 # En el servidor, como root (el despliegue corre como sigev).
 ( set -e
+  if [ "$(date +%d)" = 01 ]; then echo "FRENAR: hoy es día 1: no se despliega (no se cambió nada)"; exit 1; fi
+  M=$((10#$(date +%H)*60 + 10#$(date +%M)))
+  for t in 30 197 240 450 485 600; do
+    d=$((t-M)); if [ "$d" -lt 0 ]; then d=$((-d)); fi
+    if [ "$d" -gt 720 ]; then d=$((1440-d)); fi
+    if [ "$d" -lt 30 ]; then echo "FRENAR: es a $d minutos de una tarea programada (tienen que ser 30 o más; no se cambió nada)"; exit 1; fi
+  done
+  [ "$(sudo -u sigev -H git -C /srv/sigev/app symbolic-ref -q --short HEAD || true)" = main ] || { echo "FRENAR: /srv/sigev/app no está en main (quedó así de una vuelta atrás): para volver, el segundo bloque de 4.2 (no se cambió nada)"; exit 1; }
+  if pgrep -f '[d]eploy/scripts/deploy.sh' >/dev/null; then echo "FRENAR: ya hay un despliegue en curso (no se cambió nada)"; exit 1; fi
   /etc/sigev/backup-predeploy.sh
   L=/root/sigev-deploy-$(date +%F-%H%M%S).log
   nohup sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh > "$L" 2>&1 < /dev/null &
@@ -1355,7 +1364,7 @@ Los logs `/root/sigev-deploy-*.log` no tienen secretos (el script nunca muestra 
 
 ### 4.2 Volver atrás a un commit anterior
 
-Volver atrás es desplegar un commit anterior con el mismo script: con el HEAD separado, `deploy.sh` no hace `git pull`. Sirve para cualquier commit posterior a la mudanza; uno anterior no tiene `deploy/` y el bloque frena sin cambiar nada (volver a como corría SIGeV antes de la mudanza es otra cosa: la sección 3).
+Volver atrás es desplegar un commit anterior con el mismo script: con el HEAD separado, `deploy.sh` no hace `git pull`. Sirve para cualquier commit posterior a la mudanza; uno anterior no tiene `deploy/` y el bloque frena sin cambiar nada (volver a como corría SIGeV antes de la mudanza es otra cosa: la sección 3). Es para una emergencia: el bloque no mira el día ni la hora, pero frena sin cambiar nada si hay un despliegue en curso.
 
 ```bash
 # En el servidor, como root. Solo lee.
@@ -1367,6 +1376,7 @@ sudo -u sigev -H git -C /srv/sigev/app reflog -5                               #
 # En el servidor, como root (corre como sigev). COMMIT se copia tal cual del listado de arriba.
 ( set -e
   COMMIT=PEGAR_COMMIT
+  if pgrep -f '[d]eploy/scripts/deploy.sh' >/dev/null; then echo "FRENAR: hay un despliegue en curso: esperar a que termine (4.1) (no se cambió nada)"; exit 1; fi
   sudo -u sigev -H git -C /srv/sigev/app cat-file -e "$COMMIT^{commit}" || { echo "FRENAR: el commit $COMMIT no existe en el servidor (no se cambió nada)"; exit 1; }
   sudo -u sigev -H git -C /srv/sigev/app cat-file -e "$COMMIT:deploy/scripts/deploy.sh" || { echo "FRENAR: el commit $COMMIT es anterior a la mudanza (no tiene deploy/scripts/deploy.sh) y no se puede desplegar así (no se cambió nada)"; exit 1; }
   /etc/sigev/backup-predeploy.sh
@@ -1377,11 +1387,19 @@ sudo -u sigev -H git -C /srv/sigev/app reflog -5                               #
 )
 ```
 
-Se sigue con el mismo `tail` de 4.1. Para volver a la versión normal:
+Se sigue con el mismo `tail` de 4.1. Volver a la versión normal ya no es una emergencia: el bloque frena sin cambiar nada si hay un despliegue en curso, si es día 1 o si está a menos de 30 minutos de una tarea programada. A diferencia del de 4.1, no pide que `/srv/sigev/app` esté en `main`: es el que lo vuelve a poner ahí.
 
 ```bash
 # En el servidor, como root (corre como sigev).
 ( set -e
+  if pgrep -f '[d]eploy/scripts/deploy.sh' >/dev/null; then echo "FRENAR: hay un despliegue en curso: esperar a que termine (4.1) (no se cambió nada)"; exit 1; fi
+  if [ "$(date +%d)" = 01 ]; then echo "FRENAR: hoy es día 1: no se despliega (no se cambió nada)"; exit 1; fi
+  M=$((10#$(date +%H)*60 + 10#$(date +%M)))
+  for t in 30 197 240 450 485 600; do
+    d=$((t-M)); if [ "$d" -lt 0 ]; then d=$((-d)); fi
+    if [ "$d" -gt 720 ]; then d=$((1440-d)); fi
+    if [ "$d" -lt 30 ]; then echo "FRENAR: es a $d minutos de una tarea programada (tienen que ser 30 o más; no se cambió nada)"; exit 1; fi
+  done
   /etc/sigev/backup-predeploy.sh
   sudo -u sigev -H git -C /srv/sigev/app checkout main
   L=/root/sigev-deploy-$(date +%F-%H%M%S).log
@@ -1450,7 +1468,7 @@ curl -s -o /dev/null -m 10 -w 'cron sin secreto %{http_code}\n' -X POST -H 'Host
 curl -sk -o /dev/null -m 10 -w 'cron por Nginx %{http_code}\n' -X POST --resolve vecinalciudadela.ar:443:127.0.0.1 https://vecinalciudadela.ar/api/cron/accrual   # 404
 sudo -u sigev cat /var/sigev/backups/LAST_OK                                   # la fecha del último backup completo
 grep '\[backup\]' /var/log/sigev-backup.log | tail -n 3                        # [backup] OK
-sudo -u sigev crontab -l | grep -c '/api/cron/'                                # 5
+sudo -u sigev crontab -l | grep -c '^[^#].*/api/cron/'                         # 5
 crontab -l | grep -c '/etc/sigev/backup.sh'                                    # 1
 ls /var/backups/sigev-predeploy/ | tail -n 3                                   # los últimos backups previos
 df -h /srv /var
@@ -1744,6 +1762,8 @@ Con el OK de Mariano, el bloque que restaura. Vuelve a comprobar el archivo, lo 
 # En el servidor, como root. REEMPLAZA la base sigev. F es el mismo archivo del bloque anterior.
 ( set -e -o pipefail
   F=/var/backups/sigev-predeploy/PEGAR_ARCHIVO
+  if pgrep -f '[d]eploy/scripts/deploy.sh' >/dev/null; then echo "FRENAR: hay un despliegue en curso: volvería a arrancar la app a mitad de la carga (no se tocó nada)"; exit 1; fi
+  if pgrep -f '[/]etc/sigev/backup' >/dev/null; then echo "FRENAR: hay un backup corriendo (no se tocó nada)"; exit 1; fi
   test -s "$F" || { echo "FRENAR: no existe $F"; exit 1; }
   case "${F##*/}" in sigev-*.sql.gz.gpg) ;; *) echo "FRENAR: $F no es un backup de la base sigev (no se tocó nada)"; exit 1 ;; esac
   FINAL=$(gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file /root/.sigev_backup_pass "$F" | gunzip | tail -n 1)
@@ -1934,6 +1954,11 @@ Vuelta atrás después de recargar (`ls -t /root/sigev-vecinalciudadela.ar.conf.
 ( set -e
   A=$(ls -t /root/sigev-vecinalciudadela.ar.conf.anterior-* | head -n 1)
   test -s "$A" || { echo "FRENAR: no hay una anterior guardada"; exit 1; }
+  W=$(ps -eo pid=,args= | awk '/nginx: worker process/ && !/shutting down/ && !/awk/ {print $1; exit}')
+  T=$(ps -o lstart= -p "$W" 2>/dev/null || true)
+  [ -n "$T" ] || { echo "FRENAR: la guarda de cambios sin recargar no sirvió (no encontró el trabajador de Nginx): comparar a ojo, como arriba (no se tocó nada)"; exit 1; }
+  P=$(find /etc/nginx \( -type f -o -type l \) -newermt "$T" -print)
+  [ -z "$P" ] || [ "$P" = /etc/nginx/sites-available/vecinalciudadela.ar ] || { echo "FRENAR: en /etc/nginx hay cambios de otros sin recargar (no se tocó nada): avisar"; printf '%s\n' "$P"; exit 1; }
   D=$(mktemp /root/sigev-vecinalciudadela.ar.conf.deshacer-XXXXXX)
   cp /etc/nginx/sites-available/vecinalciudadela.ar "$D"
   install -o root -g root -m 644 "$A" /etc/nginx/sites-available/vecinalciudadela.ar
@@ -1997,7 +2022,7 @@ sudo -u sigev -H bash -lc 'cd /srv/sigev/app && npx prisma migrate status'
 - **Más de una instancia** de la app, o `instances` distinto de 1.
 - **Root ejecutando o abriendo archivos de `/srv/sigev`**, o compilando ahí.
 - **Copiar un `.next`** compilado en otra máquina.
-- **Nginx**: reiniciarlo (`systemctl reload nginx`, nunca `restart`), recargar sin `nginx -t` OK, tocar el archivo de otro sitio, `certbot --nginx`.
+- **Nginx**: reiniciarlo (`systemctl restart nginx`; se recarga con `systemctl reload nginx`), recargar sin `nginx -t` OK, tocar el archivo de otro sitio, `certbot --nginx`.
 - **La base**: `prisma db push`; escribir a mano en producción; un `DELETE` o un `UPDATE` con un dato a completar adentro de un bloque copiable; restaurar un backup sin haber comprobado cuál es.
 - **Un backup sin verificar**: un `.gpg` que no descifra, o cuyo volcado no termina en `-- Dump completed`, no es un backup.
 - **Dos backups nocturnos a la vez**, o uno a mano entre las 03:00 y las 05:00.

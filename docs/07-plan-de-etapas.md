@@ -1435,7 +1435,7 @@ re-empadronamiento dentro de los 90 días.
 —**antes del 01/10/2026**— y **ya está instalada** (confirmada con `crontab -l` el
 11/09/2026; corrida efectiva del 01/09; desde la mudanza al usuario `sigev` está en el crontab de `sigev`). Es independiente de todo lo demás de esta lista: no
 manda correos, así que la `EMAIL_ALLOWLIST` no lo afecta. Procedimiento completo en
-`docs/10` §4.6.
+`docs/infra/runbook.md`, 4.7, y `docs/11` Parte H.
 
 Nota sobre los ids de plan: desde la fase 4A el monto no sale de ahí —`fee_values`
 es la única fuente— y desde la fase 4B **los ids son opcionales**: el alta web, la

@@ -39,14 +39,14 @@ Al despachar un subagente se pasan los dos parámetros: `model` (`sonnet`, `opus
 
      No hay CI: esta verificación es la única red.
 7. **Unir, subir y desplegar.** Unir la rama a `main` y hacer push.
-   **Freno 2: antes de tocar el VPS** (levantado desde la fase D de la mudanza al usuario `sigev`: ver "Despliegue sin esperar a Mariano" más abajo), mostrarle a Mariano los comandos exactos que se van a correr, si hay migración de la base y si algo toca una parte compartida del servidor. Se despliega según `docs/infra/runbook.md` (4.1):
+   **Freno 2: antes de tocar el VPS** (se levanta cuando termine la fase D de la mudanza al usuario `sigev`: ver "Despliegue sin esperar a Mariano" más abajo; hasta entonces vale entero), mostrarle a Mariano los comandos exactos que se van a correr, si hay migración de la base y si algo toca una parte compartida del servidor. Con el OK, desplegar según `docs/infra/runbook.md` (4.1):
    - los comandos se **copian del runbook**, nunca se escriben de memoria;
    - foto del estado antes y después (`C:\git\vps-contabo\scripts\foto-estado.sh`, con `ssh vps-ciudadela`): cualquier diferencia que no sea de SIGeV, frenar y avisar;
    - backup antes, **siempre**, aunque no haya migración: `/etc/sigev/backup-predeploy.sh`, y comprobar que escribió la ruta de su archivo;
    - el despliegue corre como `sigev`, con `nohup` y su salida en un log de `/root`: un corte de luz o de la sesión no lo deja a la mitad;
    - si el commit cambia `deploy/scripts/deploy.sh`, primero se trae el código en el servidor (`git pull` como `sigev`) y después se despliega;
    - lo que cambie en `deploy/` fuera del código de la app (el crontab, los scripts de backup, el archivo de Nginx) **no se aplica con el despliegue**: son pasos aparte del runbook, cada uno con su diferencia a la vista. El crontab (el de `sigev` y el de root) y las copias de `/etc/sigev` esperan a Mariano; el archivo de Nginx propio sale con las condiciones de "Despliegue sin esperar a Mariano";
-   - el build escribe sobre la misma carpeta que está sirviendo el sitio, así que puede dar errores de 1 a 3 minutos mientras compila: se despliega en un horario tranquilo;
+   - el build escribe sobre la misma carpeta que está sirviendo el sitio, así que puede dar errores de 1 a 3 minutos mientras compila: se despliega a más de 30 minutos de una tarea programada (00:30, 03:17, 04:00, 07:30, 08:05 y 10:00) y nunca el día 1 (runbook 4.1);
    - comprobar en producción que quedó bien, en solo lectura, y anotar el despliegue en `C:\git\vps-contabo\bitacora.md`.
 
    Entre la unión a `main` y el despliegue, ninguna otra sesión une ni despliega: el turno de código incluye el despliegue.
@@ -71,7 +71,7 @@ El turno de código lo da siempre la coordinadora: al terminar el despliegue, la
 
 ## El servidor es compartido
 
-Desde la mudanza (noviembre de 2026) SIGeV corre como un usuario propio, `sigev`, con su carpeta (`/srv/sigev`), su PM2 (`pm2-sigev`) y su crontab: un despliegue de SIGeV ya no toca nada ajeno. Lo que **sigue siendo compartido** con otros sistemas:
+Desde el corte de la mudanza (fase B; hasta entonces SIGeV sigue en el PM2 de root, ver "Prioridad actual" de `CLAUDE.md`) SIGeV corre como un usuario propio, `sigev`, con su carpeta (`/srv/sigev`), su PM2 (`pm2-sigev`) y su crontab: un despliegue de SIGeV ya no toca nada ajeno. Lo que **sigue siendo compartido** con otros sistemas:
 
 - la MariaDB, que tiene también las bases de CB Infra y de sir;
 - Nginx: una recarga es para todos los sitios del servidor;
@@ -80,9 +80,10 @@ Desde la mudanza (noviembre de 2026) SIGeV corre como un usuario propio, `sigev`
 
 Reglas:
 
-- **Todo lo de PM2 de SIGeV va con `sudo -u sigev -H bash -lc '...'`.** Nunca PM2 como root: nada de `pm2 kill`, `delete all`, `stop all`, `save`, `update` ni `unstartup` (la lista de `C:\git\vps-contabo\VPS.md`). El PM2 de root es de CB Infra, Hydro y sir.
+- **Todo lo de PM2 de SIGeV va con `sudo -u sigev -H bash -lc '...'`.** Nunca PM2 como root: nada de `pm2 kill`, `delete all`, `stop all`, `save`, `update` ni `unstartup` (la lista de `C:\git\vps-contabo\VPS.md`). El PM2 de root es de CB Infra, Hydro y sir. Las únicas excepciones son las de la mudanza, contadas y con nombre en `docs/infra/runbook.md` (1.2).
 - **Root nunca ejecuta archivos de `/srv/sigev`**: lo que está en esa carpeta lo puede cambiar el usuario de la app. Lo que usa root (los scripts de backup, el archivo de Nginx) sale del último commit a una copia de root, se lee y se instala esa copia (`docs/infra/runbook.md`, 1.2).
 - **Nunca se compila como root** en `/srv/sigev/app`: la app escribe en `.next` también mientras corre.
+- **Si algo sale mal o hay una duda**: no se improvisa; se toma la opción más conservadora, se frena y se avisa a Mariano al teléfono y a la coordinadora.
 
 ## Camino corto para arreglos chicos
 
@@ -91,7 +92,7 @@ Un texto, un color, un error de pocas líneas: sin spec ni plan formales. Rama d
 ## Reglas fijas
 
 - **Secretos nunca por el chat ni en el repo.** Tokens, contraseñas, claves y enlaces de activación los carga Mariano en el servidor.
-- **VPS compartido.** Antes de tocarlo, leer `C:\git\vps-contabo\VPS.md` y las últimas entradas de `bitacora.md`. Se entra con `ssh vps-ciudadela`; la clave de drmartin no se usa para trabajo de Ciudadela. Leer no necesita permiso; cualquier cambio se muestra antes y espera el OK.
+- **VPS compartido.** Antes de tocarlo, leer `C:\git\vps-contabo\VPS.md` y las últimas entradas de `bitacora.md`. Se entra con `ssh vps-ciudadela`; la clave de drmartin no se usa para trabajo de Ciudadela. Leer no necesita permiso; cualquier cambio se muestra antes y espera el OK, salvo lo que "Despliegue sin esperar a Mariano" deja salir solo una vez que rige.
 - **Producción se lee, no se prueba.** Para comprobar un despliegue o diagnosticar se puede leer lo que haga falta (logs, respuestas HTTP, la base). Los datos personales de los vecinos (nombres, DNIs, correos, domicilios) no se copian al chat ni a un archivo: se informan cantidades, estados e ids. No se lee el `.env` del servidor ni las variables de PM2. **Nunca se prueba un cobro en producción** ni se escribe a mano en su base: el circuito de pagos se prueba en sandbox local (`docs/11` Parte J).
 - **Pruebas de integración de a una sesión.** Escriben en la base de desarrollo del contenedor `sigev-db`, que comparten todas las carpetas de trabajo. Como solo una sesión escribe código a la vez, alcanza con respetar el turno.
 - **La plata no se toca de costado.** `src/lib/treasury` y `src/lib/mp` solo cambian si la spec lo dice, y la verificación final lo audita con `git diff --stat`.

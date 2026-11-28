@@ -644,7 +644,7 @@ Al preparar producción, verificar el envío **con una dirección de la allowlis
 antes de dar por buena la configuración:
 
 ```bash
-awk -F= '/^BREVO_SMTP_KEY=/{v=substr($0,index($0,"=")+1); printf "largo=%d primero=[%s] ultimo=[%s]\n", length(v), substr(v,1,1), substr(v,length(v),1)}' .env
+sudo -u sigev -H awk -F= '/^BREVO_SMTP_KEY=/{v=substr($0,index($0,"=")+1); printf "largo=%d primero=[%s] ultimo=[%s]\n", length(v), substr(v,1,1), substr(v,length(v),1)}' /srv/sigev/app/.env
 ```
 
 Tiene que dar largo **90** y empezar con `x`. Después, un pedido real de
