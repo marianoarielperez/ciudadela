@@ -20,6 +20,10 @@ La app no requiere ninguna capacidad exclusiva de PostgreSQL.
 
 ## VPS (Contabo, existente)
 
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
+
 | Ítem | Valor |
 |---|---|
 | IP | 167.86.71.102 |
@@ -69,6 +73,10 @@ staging es historia y no describe el estado actual.
 - El plan free de Brevo (300 emails/día) sobra para ~70-300 socios.
 
 ## Despliegue
+
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
 
 Git-based, igual al patrón establecido en el VPS:
 
@@ -148,6 +156,10 @@ prenderla ahí.
 
 ## Cron jobs (crontab del sistema, no dentro de la app)
 
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
+
 | Frecuencia | Tarea |
 |---|---|
 | Diario 08:05 | **`POST /api/cron/applications`** (Módulo 3, ya en uso): recordatorio de pago a las solicitudes creadas hace 3 días o más, y expiración de las creadas hace 7 días o más (el corte es por `createdAt`, no por última actividad), con cancelación de la suscripción MP. Bloque copiable en `docs/11` |
@@ -187,6 +199,10 @@ corrida siguiente termina lo que quedó. Ver el bloque de `docs/11`.
   del commit del cobro y es regenerable: es una copia, no el asiento.
 
 ## Observabilidad
+
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
 
 - Logs de la app vía PM2 (`pm2 logs sigev`), con log rotate de PM2 activado.
 - Tabla `webhook_events` guarda todo webhook crudo recibido (MP y Brevo) para replay/debug.

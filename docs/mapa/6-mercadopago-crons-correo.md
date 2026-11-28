@@ -21,7 +21,7 @@ real de vecinos: antes de cambiar algo, leé el archivo entero, no sólo este ma
   (lote REG-34), los ids de plan en `/admin/configuracion`. La adhesión del socio
   (`src/lib/members/member-debit.ts`, `src/app/mi/debito/*`) y la baja con débitos
   (`src/lib/members/withdraw-with-debits.ts`) se describen por su uso de MP.
-- `scripts/backup.sh`, `scripts/dev/seed-unmatched.ts`.
+- `deploy/backup/sigev-backup.sh` (antes `scripts/backup.sh`), `deploy/cron/sigev.crontab`, `scripts/dev/seed-unmatched.ts`.
 - NO cubre: el interior de `src/lib/treasury/*` (mapa 5) ni la pantalla de la bandeja
   `/admin/tesoreria/sin-conciliar` (mapa 5).
 
@@ -320,7 +320,7 @@ distinto (comparación de largo + `timingSafeEqual`) → **401**. Todas las ruta
 `runtime="nodejs"`, `POST`. `CRON_JOBS` = `reconcile|applications|accrual|reminder|digest`.
 Semántica: **200** sin errores, **207** corrida entera con errores, **500** si se cayó
 la corrida entera (al body no va el mensaje; `CronRun.error` = `safeMessage` ≤500).
-Horarios esperados (crontab del VPS, `docs/11` Parte H; el código no los fija):
+Horarios (los fija `deploy/cron/sigev.crontab`, el crontab del usuario `sigev`; `tests/deploy-files.test.ts` controla las cinco horas y que cada ruta exista):
 
 | Ruta | Hora | `willAct` | Abre `CronRun` | ok | Escotilla | Asiento |
 |---|---|---|---|---|---|---|
@@ -570,8 +570,10 @@ Lo que esta área llama de `src/lib/treasury`:
   la suscripción al declarar una baja" (falso desde la 4C: `withdraw-with-debits.ts`);
   l. 72-74 "Ningún webhook sincroniza estados de preapproval" (falso:
   `onPreapproval`, `webhook-processor.ts` l. 684-697, sincroniza el estado).
-- `scripts/backup.sh` fija `WORK=/var/sigev/backups` a mano; `/admin/salud` lee
-  `LAST_OK` de `BACKUP_DIR`. Si el `.env` define otra ruta, el panel no ve el sello.
+- `deploy/backup/sigev-backup.sh` escribe en `/var/sigev/backups` (su valor por defecto; en
+  el servidor nadie define otro); `/admin/salud` lee `LAST_OK` de `BACKUP_DIR`. Si el `.env`
+  define otra ruta, el panel no ve el sello. `deploy/scripts/deploy.sh` exige que
+  `BACKUP_DIR` exista y que `sigev` la pueda leer.
 
 ## Deuda y pendientes
 

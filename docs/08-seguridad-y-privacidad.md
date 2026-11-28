@@ -115,6 +115,10 @@ de su imagen antes de publicarlo.
 
 ## Servidor
 
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
+
 - `ufw`: allow 2222, 80, 443; deny resto (prerrequisito Módulo 0).
 - MariaDB solo en localhost; usuario `sigev` con permisos limitados a su base.
 - Secretos solo en `.env` del servidor (permisos 600), nunca en el repo.
@@ -122,6 +126,10 @@ de su imagen antes de publicarlo.
   (solo claves) — a confirmar con Mariano.
 
 ## Backups
+
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
 
 - Nocturno: `mysqldump sigev` + `tar` de `uploads` y `recibos` → **GPG simétrico** (passphrase
   guardada fuera del VPS) → `rclone` al Google Drive institucional

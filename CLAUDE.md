@@ -23,9 +23,11 @@ y **tienen prioridad sobre cualquier decisión de diseño propia**:
 7. `docs/07-plan-de-etapas.md` — módulos 0 a 6 con criterios de aceptación
 8. `docs/08-seguridad-y-privacidad.md` — Ley 25.326, DNIs, backups
 
-Operativos (no son spec, son cómo se opera): `docs/09` relevamiento del VPS,
-`docs/10` runbook del dominio productivo, `docs/11` preparación de MP sandbox y
-Turnstile (de dónde salen las credenciales y el crontab).
+Operativos (no son spec, son cómo se opera): **`docs/infra/runbook.md`**, el runbook del
+servidor, que es de donde se copian los comandos; `docs/09` relevamiento del VPS
+(histórico); `docs/10` la historia del dominio productivo y lo propio de cada
+despliegue; `docs/11` preparación de MP sandbox y Turnstile (de dónde salen las
+credenciales, y qué responde cada tarea programada).
 
 ## Stack (no negociable)
 
@@ -34,7 +36,9 @@ Turnstile (de dónde salen las credenciales y el crontab).
 - **MariaDB** (localhost:3306, ya corre en el VPS) vía **Prisma** (provider `mysql`)
 - **Auth.js v5** con provider Credentials (bcrypt). Roles: `superadmin`, `admin`, `socio` (acumulables)
 - **Nodemailer + Brevo SMTP** para emails transaccionales
-- **PM2** en producción, puerto **3006**, detrás de Nginx + Cloudflare
+- **PM2** en producción: el PM2 propio del usuario `sigev` (servicio `pm2-sigev`), una sola
+  instancia, sólo en `127.0.0.1:3006`, detrás de Nginx + Cloudflare
+  (`deploy/ecosystem.config.cjs`)
 - PDFs de recibos: `pdf-lib` o `pdfkit` en API route del servidor
 - Captcha: **Cloudflare Turnstile** en todos los formularios públicos ANÓNIMOS —
   ASOCIATE (alta y reenvío del enlace de retome), `/ingresar` y
@@ -57,7 +61,7 @@ Turnstile (de dónde salen las credenciales y el crontab).
   con caché inmutable — son contenido público. La regla de API autenticada aplica a
   documentos personales (DNIs, facturas).
   Los **recibos PDF** siguen la misma regla en `RECEIPTS_DIR` (en prod
-  `/var/sigev/recibos`, ya cubierto por `scripts/backup.sh`): se sirven sólo por
+  `/var/sigev/recibos`, ya cubierto por `deploy/backup/sigev-backup.sh`): se sirven sólo por
   `/api/admin/recibos/[id]` (admin, auditado) y `/api/mi/recibos/[id]` (el socio,
   su propio recibo; uno ajeno da 404, nunca 403).
 - Toda acción sensible de admin (aprobar alta, declarar baja, registrar pago, ver documento)
@@ -616,12 +620,18 @@ sus propios mensajes ni su propio estado vacío**: usa estos componentes.
 ## Flujo de trabajo con el operador (Mariano)
 
 - Claude Code trabaja **localmente en Windows**: escribe código, corre dev server, commitea.
-- **Desde el 27/11/2026 Claude Code entra al VPS con `ssh vps-ciudadela`** (clave propia
-  de Ciudadela, root, puerto 2222). Antes de tocarlo se lee `C:\git\vps-contabo\VPS.md`:
-  leer no necesita permiso, cualquier cambio se le muestra antes a Mariano y espera su
-  OK. Los comandos se siguen **copiando** de `docs/10` y `docs/11`, nunca de memoria. Lo
-  que `docs/10` y `docs/11` dicen de "lo ejecuta Mariano a mano" es anterior a esa fecha.
-- El despliegue es git-based: push a GitHub (repo privado) → pull en el VPS → build → PM2 restart.
+- **Claude Code entra al VPS con `ssh vps-ciudadela`** (clave propia de Ciudadela, root,
+  puerto 2222; desde el 27/11/2026). Antes de tocarlo se lee `C:\git\vps-contabo\VPS.md` y
+  las últimas entradas de su bitácora. Los comandos se **copian** de
+  `docs/infra/runbook.md`, nunca de memoria.
+- **SIGeV corre como el usuario `sigev`**, no como root: la app en `/srv/sigev/app`, con su
+  propio PM2 y su crontab. Todo lo de la app se corre con `sudo -u sigev -H …`; root no
+  ejecuta ni compila nada de `/srv/sigev`. Qué sigue compartido con otros sistemas
+  (MariaDB, Nginx, el backup nocturno, el crontab de root) y qué espera el OK de Mariano
+  está en `docs/proceso-de-trabajo.md`.
+- El despliegue es git-based: push a GitHub (repo privado) → en el servidor, el backup
+  previo y `deploy/scripts/deploy.sh` como `sigev` (pull, `npm ci`, migraciones, semilla,
+  build, recarga de PM2 y verificación), desprendido de la sesión.
 - **Un solo entorno desplegado: `vecinalciudadela.ar`** (decisión del 20/08/2026).
   El staging `sigev.redaccion.ar` se dio de baja; lo que dicen `docs/03`, `docs/07`,
   `docs/09` y `docs/10` sobre staging es historia, no el estado actual.
@@ -677,11 +687,11 @@ EMAIL_ALLOWLIST=a@b.com,c@d.com            # si está definida NINGÚN email sal
                                            # se define (se borra al lanzar).
 UPLOADS_DIR=/var/sigev/uploads             # dev: ./uploads (gitignored)
 RECEIPTS_DIR=/var/sigev/recibos            # PDFs de recibos; dev: ./recibos
-                                           # (gitignored). Ya lo respalda backup.sh
+                                           # (gitignored). Lo respalda el backup nocturno
 NEXT_PUBLIC_TURNSTILE_SITE_KEY=***         # pública: viaja en el HTML
 TURNSTILE_SECRET_KEY=***                   # dev: claves dummy de Cloudflare
 CRON_SECRET=***                            # protege los CINCO endpoints de cron
-BACKUP_DIR=/var/sigev/backups              # 4C: carpeta donde backup.sh deja el
+BACKUP_DIR=/var/sigev/backups              # 4C: carpeta donde el backup nocturno deja el
                                            # sello LAST_OK que lee /admin/salud.
                                            # Sin ella el panel dice "sin configurar"
 MAIL_BATCH_CAP=50                          # 4C: tope de EMAILS por corrida (no de
@@ -774,11 +784,18 @@ está aplicada en producción y su verificación post-deploy es `docs/10` §4.10
 por confirmar con Mariano si los $ 18.000 del 08/09 ya se repartieron 2+1 desde la
 pantalla.
 
-El **cron de devengo ya está en el crontab del VPS** (confirmado el 11/09/2026:
-`/admin/salud` muestra la corrida efectiva del 01/09/2026 a las 00:30 con
-`forced no`, y `crontab -l` tiene la línea `30 0 * * *` de `/api/cron/accrual`).
-La primera corrida que crea filas es la del 01/10/2026 (septiembre). Procedimiento
-y escotilla: `docs/10` §4.5 y `docs/11` Parte H.
+El **cron de devengo corre desde el 01/09/2026** (confirmado el 11/09/2026: `/admin/salud`
+muestra la corrida efectiva del 01/09/2026 a las 00:30 con `forced no`). La primera
+corrida que crea filas es la del 01/10/2026 (septiembre). Desde la mudanza su línea está
+en el crontab del usuario `sigev` (`deploy/cron/sigev.crontab`). Procedimiento y
+escotilla: `docs/infra/runbook.md`, 4.7, y `docs/11` Parte H.
+
+La **mudanza de SIGeV a un usuario propio** (spec `2026-11-27-mudanza-sigev-design.md`)
+tiene mergeado todo lo del repo: `deploy/` (la configuración de PM2, el crontab, el script
+de despliegue, los dos scripts de backup y el archivo de Nginx), `docs/infra/runbook.md`
+y `tests/deploy-files.test.ts`. **Las fases del servidor (0 y de la A a la H) se anotan
+acá al cerrarlas.** Hasta que este párrafo diga que el corte se hizo, producción sigue en
+el PM2 de root y la sección 4 del runbook todavía no rige.
 
 Verificación real pendiente de la 4B: el **débito del socio 14 del 10/09/2026** tiene
 que entrar solo. (`GET /v1/payments/search` **sí indexa en producción** — quedó

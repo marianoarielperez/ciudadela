@@ -403,7 +403,7 @@ como una señal a contrastar, no como la verdad.
 ### 6. Conciliación de respaldo — `POST /api/cron/reconcile`, 03:17
 
 La red de contención de la plata: si un webhook no llega, esto lo repara. Corre por
-crontab (`docs/11` Parte H), escribe una fila en `cron_runs` y deja el asiento
+crontab (el del usuario `sigev`: `docs/infra/runbook.md`, 4.7, y `docs/11` Parte H), escribe una fila en `cron_runs` y deja el asiento
 `reconcile_cron`. Devuelve **200** si no hubo errores y **207** si corrió entera con
 alguno — 207 no es "casi 200": es la única señal de que la red se rompió.
 

@@ -63,6 +63,10 @@ client_max_body_size 15m;   # uploads de DNI y anexos
 
 ## Estado de seguridad [PENDIENTE — prerrequisitos del Módulo 0]
 
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
+
 1. **`ufw` INACTIVO** [VERIFICADO]. Activar con `allow 2222/tcp`, `80/tcp`, `443/tcp`
    ANTES del `enable`. Mantener la sesión SSH abierta y validar con una segunda
    sesión antes de cerrar.
@@ -77,6 +81,10 @@ client_max_body_size 15m;   # uploads de DNI y anexos
    Si no existe, los logs de `atenea810-app` crecen sin límite.
 
 ## Crear en el Módulo 0
+
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
 
 ```bash
 # Base y usuario dedicados (ejecutar como root en el VPS)
@@ -117,6 +125,10 @@ Certificate propio en Cloudflare para ese dominio (o usar Certbot, siguiendo el
 patrón de cbinfraestructura.ar).
 
 ## Server block de SIGeV — staging [LISTO PARA USAR]
+
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
 
 Basado literalmente en `/etc/nginx/sites-available/atenea.redaccion.ar` [VERIFICADO].
 Guardar como `/etc/nginx/sites-available/sigev.redaccion.ar`, symlinkear a
@@ -166,6 +178,10 @@ A → 167.86.71.102 con proxy activo).
 
 ## PM2 [VERIFICADO]
 
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
+
 - `pm2-root` está **enabled** en systemd: las apps se levantan solas tras un reboot.
   Al agregar SIGeV, correr `pm2 save` para persistir el proceso nuevo.
 - **`pm2-logrotate` parece NO instalado** (el `pm2 list` no muestra sección de
@@ -195,6 +211,10 @@ ventana de baja actividad y avisar a ISFD810. Contenido sugerido:
 ```
 
 ## Backup — alcance ampliado
+
+> **Histórico.** Esta sección describe el servidor como estaba, o como se pensó, en
+> agosto de 2026. Desde la mudanza de SIGeV a un usuario propio (noviembre de 2026),
+> lo que rige y los comandos están en `docs/infra/runbook.md`.
 
 Como el servidor no tiene ningún cron de backup [VERIFICADO], el script nocturno de
 SIGeV debe respaldar **las tres bases**: `sigev`, `cbinfra` y `sir_database`

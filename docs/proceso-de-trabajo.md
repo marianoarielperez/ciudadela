@@ -39,11 +39,14 @@ Al despachar un subagente se pasan los dos parámetros: `model` (`sonnet`, `opus
 
      No hay CI: esta verificación es la única red.
 7. **Unir, subir y desplegar.** Unir la rama a `main` y hacer push.
-   **Freno 2: antes de tocar el VPS**, mostrarle a Mariano los comandos exactos que se van a correr, si hay migración de la base y si algo toca una parte compartida del servidor. Con el OK, desplegar según `docs/10-runbook-dominio-produccion.md` §4.1:
+   **Freno 2: antes de tocar el VPS** (levantado desde la fase D de la mudanza al usuario `sigev`: ver "Despliegue sin esperar a Mariano" más abajo), mostrarle a Mariano los comandos exactos que se van a correr, si hay migración de la base y si algo toca una parte compartida del servidor. Se despliega según `docs/infra/runbook.md` (4.1):
    - los comandos se **copian del runbook**, nunca se escriben de memoria;
    - foto del estado antes y después (`C:\git\vps-contabo\scripts\foto-estado.sh`, con `ssh vps-ciudadela`): cualquier diferencia que no sea de SIGeV, frenar y avisar;
-   - backup antes, **siempre**, aunque no haya migración (`docs/10` §4.1), y comprobar que terminó bien;
-   - el build escribe sobre la misma carpeta que está sirviendo el sitio, así que puede dar errores mientras compila, y el reinicio lo corta unos segundos: avisarlo en el freno;
+   - backup antes, **siempre**, aunque no haya migración: `/etc/sigev/backup-predeploy.sh`, y comprobar que escribió la ruta de su archivo;
+   - el despliegue corre como `sigev`, con `nohup` y su salida en un log de `/root`: un corte de luz o de la sesión no lo deja a la mitad;
+   - si el commit cambia `deploy/scripts/deploy.sh`, primero se trae el código en el servidor (`git pull` como `sigev`) y después se despliega;
+   - lo que cambie en `deploy/` fuera del código de la app (el crontab, los scripts de backup, el archivo de Nginx) **no se aplica con el despliegue**: son pasos aparte del runbook, cada uno con su diferencia a la vista. El crontab (el de `sigev` y el de root) y las copias de `/etc/sigev` esperan a Mariano; el archivo de Nginx propio sale con las condiciones de "Despliegue sin esperar a Mariano";
+   - el build escribe sobre la misma carpeta que está sirviendo el sitio, así que puede dar errores de 1 a 3 minutos mientras compila: se despliega en un horario tranquilo;
    - comprobar en producción que quedó bien, en solo lectura, y anotar el despliegue en `C:\git\vps-contabo\bitacora.md`.
 
    Entre la unión a `main` y el despliegue, ninguna otra sesión une ni despliega: el turno de código incluye el despliegue.
@@ -51,20 +54,39 @@ Al despachar un subagente se pasan los dos parámetros: `model` (`sonnet`, `opus
 
 En cada freno, y al terminar el despliegue, la sesión manda un **aviso al teléfono** de Mariano.
 
-## El servidor es compartido, y SIGeV más que drmartin
+## Despliegue sin esperar a Mariano (desde la fase D de la mudanza)
 
-SIGeV corre como root dentro del PM2 de root, junto a CB Infra, Hydro y sir, y usa la MariaDB que comparte con CB Infra y sir. Hasta que se haga la mudanza a un usuario propio (primera tarea de la cola, pedida el 27/11/2026), valen estas reglas:
+El 27/11/2026 Mariano decidió, para después de la mudanza al usuario `sigev`: "Todo en verde sale solo, como drmartin". Rige desde que la fase D de la mudanza (el primer despliegue completo con `deploy/scripts/deploy.sh`) terminó en `Listo:` y quedó anotada en la bitácora. Mientras esta sección esté en el documento, el freno 2 se reemplaza por estas reglas. El freno 1 (aprobar la spec y la maqueta) sigue igual.
 
-- **PM2 de root:** lo único que una sesión corre es `pm2 restart sigev --update-env`. Nada de `pm2 kill`, `delete`, `stop all`, `update` ni `unstartup`. `docs/10` §4.1 termina con `pm2 save` y `C:\git\vps-contabo\VPS.md` lo prohíbe como root: mientras no se resuelva, se nombra en el freno 2 y lo decide Mariano.
-- **Siempre esperan a Mariano**, con su diff o su comando mostrado: el crontab de root, `scripts/backup.sh` (vuelca también las bases de CB Infra y de sir), Nginx, certificados, y cualquier cosa de MariaDB que no sea la base `sigev`.
-- **Si un despliegue sale mal:** no improvisar. Mirar que el sitio responde, seguir "Restaurar" de `docs/10` §4.1 solo con el OK de Mariano, avisarle al teléfono y a la coordinadora, y frenar. La coordinadora no le da el turno a nadie hasta que Mariano vuelva.
+- **Solo en verde.** Se despliega si la revisión de toda la rama no dejó hallazgos abiertos y la verificación completa pasó, con la salida a la vista. Si algo no está en verde, no se despliega: se corrige o se frena.
+- **El despliegue normal sale solo**, con todos los cuidados de siempre: foto del estado antes y después; backup previo **siempre**, con `/etc/sigev/backup-predeploy.sh`, haya o no migración, y comprobar que escribió la ruta de su archivo; `sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh` corrido con `nohup` y su salida en `/root/sigev-deploy-<fecha-hora>.log` (un corte de luz o de la sesión SSH no lo corta a la mitad), seguido con `tail` hasta `Listo:`; comprobación en producción en solo lectura; anotación en la bitácora. Los comandos se copian de `docs/infra/runbook.md`, nunca se escriben de memoria.
+- **Nunca se prueba un cobro en producción**, ni para comprobar un despliegue: ahí la plata es de un vecino. El circuito de pagos se prueba en el sandbox local (`docs/11` Parte J).
+- **Nginx propio también sale solo, con el máximo cuidado por los otros sitios del servidor.** Antes de aplicarlo, un subagente con Fable en esfuerzo Alto revisa el diff y la secuencia exacta de comandos contra `C:\git\vps-contabo\VPS.md` y el runbook. Se toca únicamente el archivo de `vecinalciudadela.ar`, nunca el de otro sistema. Copia del archivo antes de cambiarlo; `nginx -t` antes de recargar y, si falla, se restaura la copia y no se recarga; se recarga, no se reinicia; y después se comprueba que los demás sitios del servidor responden igual que en la foto de antes. Todo anotado en la bitácora.
+- **Lo demás que es compartido sigue esperando a Mariano**: el crontab de root y el del usuario `sigev` (son las tareas que devengan cuotas, concilian pagos y mandan correos: se instala o se actualiza con su diferencia a la vista y su OK), las copias de `/etc/sigev` (el backup nocturno vuelca también las bases de CB Infra y de sir), certbot y los certificados, las unidades de systemd, y cualquier cosa de MariaDB que no sea la base `sigev`. La sesión despliega todo lo que pueda sin ese paso, lo deja preparado con su diff y le avisa.
+- **Si un despliegue sale mal**: volver al commit anterior con el mismo script (runbook, "volver atrás"), comprobar que el sitio responde, avisar a Mariano al teléfono y a la coordinadora, y frenar. Restaurar la base solo con el OK de Mariano. La coordinadora no le da el turno a nadie hasta que Mariano vuelva.
 - **Ante una duda**, se toma la opción más conservadora que sea coherente con lo que Mariano ya contestó, y se deja anotada en el registro de avance y en el mensaje final.
+- **Aviso al teléfono** al terminar cada despliegue y ante cualquier freno.
 
-Cuando la mudanza esté hecha, esta sección se reescribe y se revisa con Mariano si el freno 2 se levanta, como en drmartin ("si todo va en verde, se despliega sin esperar").
+El turno de código lo da siempre la coordinadora: al terminar el despliegue, la sesión le avisa con el commit de `main`; la coordinadora lo comprueba, le da el turno a la siguiente, archiva la sesión y borra su rama.
+
+## El servidor es compartido
+
+Desde la mudanza (noviembre de 2026) SIGeV corre como un usuario propio, `sigev`, con su carpeta (`/srv/sigev`), su PM2 (`pm2-sigev`) y su crontab: un despliegue de SIGeV ya no toca nada ajeno. Lo que **sigue siendo compartido** con otros sistemas:
+
+- la MariaDB, que tiene también las bases de CB Infra y de sir;
+- Nginx: una recarga es para todos los sitios del servidor;
+- el backup nocturno (`/etc/sigev/backup.sh`), que vuelca también esas dos bases, y su línea, que es la única del crontab de root;
+- `/root/.config/rclone` y `/root/.sigev_backup_pass`, que usa ese backup.
+
+Reglas:
+
+- **Todo lo de PM2 de SIGeV va con `sudo -u sigev -H bash -lc '...'`.** Nunca PM2 como root: nada de `pm2 kill`, `delete all`, `stop all`, `save`, `update` ni `unstartup` (la lista de `C:\git\vps-contabo\VPS.md`). El PM2 de root es de CB Infra, Hydro y sir.
+- **Root nunca ejecuta archivos de `/srv/sigev`**: lo que está en esa carpeta lo puede cambiar el usuario de la app. Lo que usa root (los scripts de backup, el archivo de Nginx) sale del último commit a una copia de root, se lee y se instala esa copia (`docs/infra/runbook.md`, 1.2).
+- **Nunca se compila como root** en `/srv/sigev/app`: la app escribe en `.next` también mientras corre.
 
 ## Camino corto para arreglos chicos
 
-Un texto, un color, un error de pocas líneas: sin spec ni plan formales. Rama desde `main`, prueba que falla, arreglo, revisión con Opus, verificación completa, y el mismo freno 2 antes de desplegar. También espera el turno de código. Si al escanear resulta más grande de lo que parecía, pasa al proceso completo y avisa.
+Un texto, un color, un error de pocas líneas: sin spec ni plan formales. Rama desde `main`, prueba que falla, arreglo, revisión con Opus, verificación completa, y las mismas reglas de despliegue del paso 7. También espera el turno de código. Si al escanear resulta más grande de lo que parecía, pasa al proceso completo y avisa.
 
 ## Reglas fijas
 

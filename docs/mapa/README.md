@@ -16,13 +16,13 @@ Relevado el 27/11/2026 sobre `main` en el commit `09f8560` (el mismo que corre e
 | [6-mercadopago-crons-correo.md](6-mercadopago-crons-correo.md) | `src/lib/mp` (gateway, webhook, procesador, `resolve.ts`, conciliación, suscripciones), los cinco crons, `src/lib/email` | `09f8560` |
 | [7-panel-socio.md](7-panel-socio.md) | `src/app/mi`, `src/lib/mi`, `/api/mi`, pago desde `/mi`, débito autogestionado, solicitudes del socio, datos y email | `09f8560` |
 | [8-reempadronamiento-reportes.md](8-reempadronamiento-reportes.md) | Parte A: re-empadronamiento, cartelera, días hábiles, cierre del libro. Parte B: Reportes (wizards, bandeja, archivos, PDF, mapa, purga) | `09f8560` |
-| [9-datos-infra-pruebas.md](9-datos-infra-pruebas.md) | `prisma` (37 modelos, 24 migraciones, seed), variables de entorno, scripts, Docker local, cómo están armadas las pruebas, receta de despliegue, manuales Word | `09f8560` |
+| [9-datos-infra-pruebas.md](9-datos-infra-pruebas.md) | `prisma` (37 modelos, 24 migraciones, seed), variables de entorno, scripts, Docker local, cómo están armadas las pruebas, `deploy/` y la receta de despliegue, manuales Word | `09f8560` |
 | [10-estado-pendientes.md](10-estado-pendientes.md) | Qué está cerrado y desplegado, pendientes operativos, ramas viejas, y dónde los docs se contradicen con el log | `09f8560` |
 
 ## Lo que hay que saber antes de tocar cualquier cosa
 
 - **Ni el proxy ni el layout protegen nada que escriba.** `proxy.ts` solo mira `/admin` y `/mi`, y no cubre server actions ni `/api`. Cada action y cada route handler abre con su guarda: `requireAdmin` / `requireSuperadmin` (`src/lib/auth/require-admin.ts`), `requireMember` (`require-member.ts`) o `checkCronAuth`. Las guardas resuelven contra la fila viva de `User`; la nav y las tarjetas, contra el token.
-- **Un solo proceso de PM2.** Los mutex (`keyed-mutex.ts`) y todos los limitadores (`rate-limiter.ts`) viven en memoria. No tocar `instances`.
+- **Un solo proceso de PM2**, el del usuario `sigev` (`deploy/ecosystem.config.cjs`). Los mutex (`keyed-mutex.ts`) y todos los limitadores (`rate-limiter.ts`) viven en memoria. No tocar `instances`. Los comandos del servidor están en `docs/infra/runbook.md`, y root no ejecuta nada de `/srv/sigev`.
 - **La plata tiene un único escritor**: `src/lib/treasury/service.ts` (`registerPayment` y `registerSplitPayment`). El pago se inserta primero, el número de recibo se pide al final, y el PDF y el correo van después del commit. Nada de red dentro de una `$transaction`.
 - **El P2002 se lee con `src/lib/treasury/unique-violation.ts`**, nunca de `meta.target`: con el adapter de MariaDB ese campo no existe.
 - **Las cuotas no llevan monto.** El monto sale de `fee_values` al momento del pago. `coverageFloor`, `allocate`, `activeExemption` y `checkEligibility` son funciones compartidas por varios caminos: se comparten, no se copian.

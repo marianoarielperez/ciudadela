@@ -12,7 +12,7 @@ Fuentes: `git log` (855 commits), `git branch`, `git status`, `docs/07-plan-de-e
 | M3 ASOCIATE + MP | cerrado; sandbox probado; piloto real del socio 306 el 22/08 | merge `1687a06` (+ `c753795`, `34deeae`, `e6e5c9f`) |
 | M4A tesorería | CERRADA 22/08 | merge `11021f5` |
 | M4B Mercado Pago | CERRADA 23/08; desplegada | merge `672b4d5` |
-| M4C crons, notificaciones, salud, padrón electoral | CERRADA 24/08; desplegada; crontab de 6 líneas instalado | sin merge propio visible (entró fast-forward); docs/07:265 |
+| M4C crons, notificaciones, salud, padrón electoral | CERRADA 24/08; desplegada; crontab instalado (desde la mudanza: 5 líneas en el del usuario `sigev` y la del backup en el de root) | sin merge propio visible (entró fast-forward); docs/07:265 |
 | M4D reparto de la bandeja | CERRADA 10/09; migración `payment_split` aplicada en prod (HALLAZGOS 6.2) | `1bdd302` en main (rama `unmatched-split` ya no existe) |
 | Pagos ajenos en el reconcile | CERRADO/DESPLEGADO 11/09 | `243aa26` |
 | IPN vieja responde 200 con JSON | CERRADO 12/09; desplegado según memoria (09f8560); falta verificar en nginx | `e15af44`, `09f8560` |
@@ -51,7 +51,7 @@ No existe módulo posterior al 12/09 en el log: el árbol está congelado desde 
 - CLAUDE.md: 4 formularios y 9 `<select>` crudos sin migrar a `synced-fields` (planos en modo oscuro; HALLAZGOS 5.11: `components/ui/select.tsx` sin importadores); `AdminActor` no devuelve roles vivos (doble `auth()`); el layout de `/mi` hace una consulta extra por render; DNIs de ASOCIATE/REEMPADRONATE se guardan sin pasar por sharp (docs/08).
 - docs/07: foco de `parseForm` sin consumir; `ARREARS_BATCH_MAX = 25` de cesantía cuenta socios, no llamadas de red (sigue en `src/lib/treasury/rules.ts`); navegación por ejercicio ausente en Deudores/Efectivo/Recibos; aviso `review` en `health.ts` por `paymentsForeign > 0` sin recuperados; etiquetas legibles para contadores del reconcile; seguimiento 4D "refund sobre fila vacía" (memoria).
 - HALLAZGOS-2026-09-11: 20 filas "deuda" y 10 "duda", ver sus secciones 1-6 (p. ej. `MpSubscription.planId` muerto, `emailUsable` copiada 6 veces, tope de 60 cuotas escrito 3 veces, `startMemberPaymentAction` no audita el bloqueo por exención, `/mi/solicitudes` sin paginar, `reminder` diferido no se levanta solo, `X-Real-IP` depende de 22 `set_real_ip_from` de Nginx, `auditStrict` ya tiene 3 llamadores).
-- Infra: no hay CI (ni `.github/`) y `deploy.sh` no corre tests; `DEV_TUNNEL_ORIGINS` hardcodeado en `next.config.ts`; `docs/09` conserva `[PENDIENTE]` de 17/08 sin re-verificar (ufw, rclone, pm2-logrotate, SSH sin password); `backup.sh` con paths hardcodeados y respalda también `cbinfra`/`sir_database` de otras personas.
+- Infra: no hay CI (ni `.github/`) y `deploy/scripts/deploy.sh` no corre tests; `DEV_TUNNEL_ORIGINS` hardcodeado en `next.config.ts`; `docs/09` conserva `[PENDIENTE]` de 17/08 sin re-verificar (ufw, rclone, pm2-logrotate, SSH sin password); `deploy/backup/sigev-backup.sh` respalda también `cbinfra`/`sir_database` de otras personas (sus rutas solo se cambian por variable en las pruebas).
 
 ## 3. Ramas y archivos sin commitear
 - Ramas locales: `activities-revamp`, `feat/m4b-mercadopago`, `fix/mp-retry-jitter-retry-after`, `m5a-member-panel`, `m5b-debit-requests`, `usuarios-roles` — **las seis figuran en `git branch --merged main`** (y `--no-merged` está vacío): se pueden borrar sin perder nada (últimos commits 23/08-30/08). Remoto: solo `origin/main`. Sin worktrees extra ni stash (`git worktree list` solo `main`).

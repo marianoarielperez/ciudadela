@@ -39,6 +39,7 @@ sigev/
 ## Estado institucional
 
 Estatuto reformado aprobado por Asamblea Extraordinaria del 15/08/2026, en trámite
-ante la IGJ del Chubut. El sistema se desarrolla y prueba en staging
-(`sigev.redaccion.ar`, Mercado Pago en modo prueba); el lanzamiento público en
-`vecinalciudadela.ar` se hace al oficializarse la reforma.
+ante la IGJ del Chubut. El sistema corre en un solo entorno, `vecinalciudadela.ar` (el
+staging `sigev.redaccion.ar` se dio de baja el 20/08/2026), y se prueba en local; el
+lanzamiento público se hace al oficializarse la reforma. Cómo se opera el servidor:
+`docs/infra/runbook.md`.

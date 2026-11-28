@@ -1420,9 +1420,10 @@ autenticado en Brevo) → carga de fichas completa (160 vigentes: 36 activos +
 124 adherentes) → **suscripciones preexistentes vinculadas** (la pantalla existe
 desde la fase 4B; se hace al desplegarla, ver `docs/10` §4.4) → acta marco de
 admisión digital dictada (REG-12) → **textos legales aprobados por la CD y cargados
-en `/admin/configuracion`** → **crontab con sus seis líneas** (`docs/11`, Parte H:
-backup 04:00, `reconcile` 03:17, `applications` 08:05, `accrual` 00:30,
-`digest` 07:30 y `reminder` 10:00) → **`digest_recipients` cargada** en
+en `/admin/configuracion`** → **las cinco tareas programadas en el crontab de `sigev` y
+el backup en el de root** (`docs/infra/runbook.md`, 4.7 y 4.8: `accrual` 00:30,
+`reconcile` 03:17, backup 04:00, `digest` 07:30, `applications` 08:05 y `reminder`
+10:00) → **`digest_recipients` cargada** en
 `/admin/configuracion`, o el resumen diario no se le manda a nadie → activar
 `asociate_activo` → **prender `colaborador_habilitado`** en `/admin/configuracion`
 (la categoría colaborador es de la reforma; hasta ahí el sitio corre con la rama de
@@ -1432,7 +1433,7 @@ re-empadronamiento dentro de los 90 días.
 
 **El devengo no espera al lanzamiento.** Su línea del crontab tenía fecha dura
 —**antes del 01/10/2026**— y **ya está instalada** (confirmada con `crontab -l` el
-11/09/2026; corrida efectiva del 01/09). Es independiente de todo lo demás de esta lista: no
+11/09/2026; corrida efectiva del 01/09; desde la mudanza al usuario `sigev` está en el crontab de `sigev`). Es independiente de todo lo demás de esta lista: no
 manda correos, así que la `EMAIL_ALLOWLIST` no lo afecta. Procedimiento completo en
 `docs/10` §4.6.
 
