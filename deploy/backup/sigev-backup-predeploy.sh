@@ -48,13 +48,16 @@ if [ ! -d "$DEST" ]; then
 fi
 
 OUT="$DEST/sigev-$(date +%F-%H%M).sql.gz.gpg"
-PARCIAL="$OUT.parcial"
+PARCIAL=""
 # Nunca pisa un backup. El nombre lleva la hora y el minuto: uno del mismo
 # minuto puede ser el único que guarda el estado anterior (el que se sacó
 # recién, antes de restaurar la base, por ejemplo).
 [ ! -e "$OUT" ] || cortar "ya existe $OUT (un backup de este mismo minuto) y no se pisa. Esperar un minuto y volver a correrlo."
-# Si algo falla, no queda un archivo a medias con nombre de backup.
-trap 'rm -f "$PARCIAL"' EXIT
+# Si algo falla, no queda un archivo a medias con nombre de backup. El parcial
+# tiene un nombre propio de esta corrida: dos corridas del mismo minuto nunca
+# escriben en el mismo archivo.
+trap '[ -z "$PARCIAL" ] || rm -f -- "$PARCIAL"' EXIT
+PARCIAL=$(mktemp "$OUT.parcial.XXXXXX")
 
 # El volcado nunca toca el disco sin cifrar.
 mysqldump --single-transaction --routines sigev \
@@ -69,12 +72,22 @@ case "$FINAL" in
   "-- Dump completed"*) ;;
   *) cortar "el volcado no termina en '-- Dump completed': ese archivo no cuenta como backup y se borró. No desplegar." ;;
 esac
-mv "$PARCIAL" "$OUT"
+# Se publica con un enlace y no con mv: ln nunca reemplaza. Si otra corrida de
+# este mismo minuto publicó el suyo después de la guarda de arriba, esta frena
+# y el de la otra queda como estaba. El parcial lo borra el trap al salir.
+ln -- "$PARCIAL" "$OUT" || cortar "ya existe $OUT (otra corrida de este mismo minuto) y no se pisa."
+# El archivo y su entrada en la carpeta, al disco antes de decir OK: si el
+# servidor se cae enseguida, sin esto puede quedar vacío con su nombre final.
+# Donde sync no puede con un archivo (en Git Bash, en la prueba, da "Permission
+# denied"), sync a secas, que baja todo.
+sync -- "$OUT" "$DEST" || sync
 
 # Quedan los últimos $KEEP (el nombre lleva la fecha y la hora: el orden por
-# nombre es el orden en el tiempo).
+# nombre es el orden en el tiempo; los parciales no terminan en .gpg y no
+# cuentan). El recién creado nunca se borra: si el reloj volvió atrás, su
+# nombre ordena antes que los de antes y sería el primero en irse.
 ls -1 "$DEST"/sigev-*.sql.gz.gpg | sort -r | tail -n +"$((KEEP + 1))" | while IFS= read -r viejo; do
-  rm -f -- "$viejo"
+  [ "$viejo" = "$OUT" ] || rm -f -- "$viejo"
 done
 
 echo "[backup-predeploy] OK $OUT"

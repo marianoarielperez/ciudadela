@@ -71,7 +71,7 @@ Las fases del servidor (Tareas 14 a 24) las hace la sesión principal, sin subag
 - **Commit y push de la rama después de cada tarea** (hay cortes de luz): `git push -u origin claude/mudanza-sigev-af9655`. Si se rompe el índice de git: `mv .git/index .git/index.roto && git reset`, y después leer `progress.md` y `git log` antes de seguir.
 - **Avance:** `.superpowers/sdd/2026-11-27-mudanza-sigev/progress.md` (fuera de git). Las fotos del servidor van en la misma carpeta: `.superpowers/sdd/2026-11-27-mudanza-sigev/fotos/` (una sola carpeta para todo; así lo dice el bloque de la foto de la spec §6.0 desde su sección 13).
 - **Las pruebas necesitan bash y gpg.** En Windows los trae Git for Windows. Sin ellos las pruebas que corren scripts se saltean con un nombre que lo dice: en esta tarea **no se aceptan salteadas por ese motivo**. Las únicas dos que se saltean en Windows son las de permisos (`644` y `600`), que se comprueban en el servidor en la fase E1.
-- **Conteo de pruebas:** el archivo nuevo suma **65 pruebas** (en Windows, 63 pasan y 2 se saltean). La línea de base se mide en la Parte 0 y el cierre tiene que dar exactamente la base más eso.
+- **Conteo de pruebas:** el archivo nuevo suma **71 pruebas** (en Windows, 69 pasan y 2 se saltean). La línea de base se mide en la Parte 0 y el cierre tiene que dar exactamente la base más eso.
 - **En el servidor, los comandos se copian del runbook ya unido a `main`** (`docs/infra/runbook.md`, sección 3), nunca de este plan ni de memoria. Este plan nombra cada paso; no vuelve a copiar sus bloques.
 
 ## Estructura de archivos
@@ -1422,6 +1422,17 @@ describe("deploy/backup: el nocturno", () => {
     expect(codigo).not.toMatch(/(>|-czf|-o)\s*"\$WORK\/[^"\n]*\.(sql|gz)"/);
     expect(codigo).toContain('tar -czf "$TMP/files-$STAMP.tar.gz" -C "$DATA" uploads recibos');
     expect(codigo).toContain('mv "$TMP/$1.gpg" "$WORK/$1.gpg"');
+    // La lista cerrada de las líneas que nombran la carpeta de trabajo: un cp "$TMP/x.sql.gz" "$WORK/" o un
+    // > "${WORK}/x.sql.gz" que la regex de arriba no ve suma una línea y da rojo.
+    expect(codigo.split("\n").map((linea) => linea.trim()).filter((linea) => /\$\{?WORK\b/.test(linea))).toEqual([
+      expect.stringMatching(/^\[ -d "\$WORK" \] \|\| cortar /),
+      'rm -rf "$WORK"/.trabajo-*',
+      'TMP=$(mktemp -d "$WORK/.trabajo-XXXXXX")',
+      'mv "$TMP/$1.gpg" "$WORK/$1.gpg"',
+      'rclone copy "$WORK" "$REMOTE" --include "*-$STAMP*.gpg"',
+      `find "$WORK" -name '*.gpg' -mtime +"$RETENTION_DAYS" -delete`,
+      'mv "$TMP/LAST_OK" "$WORK/LAST_OK"',
+    ]);
   });
 
   it("el nocturno: las bases se suben antes de mirar uploads y recibos, y LAST_OK (644) es lo último que escribe", () => {
@@ -1458,9 +1469,9 @@ describe("deploy/backup: el nocturno", () => {
   });
 
   /** Corre el backup nocturno de verdad. `preparar` es bash que corre antes; `remoto`, el valor de SIGEV_BACKUP_REMOTE. */
-  const ensayarNocturno = (preparar = ":", remoto = "") =>
+  const ensayarNocturno = (preparar = ":", remoto = "", mentiras = MENTIRAS) =>
     enCarpetaTemporal((carpeta) => {
-      programasDeMentira(carpeta, MENTIRAS);
+      programasDeMentira(carpeta, mentiras);
       const script = `${PREPARAR_ENSAYO}
 export SIGEV_BACKUP_WORK="$PWD/work" SIGEV_BACKUP_PASS_FILE="$PWD/clave" SIGEV_BACKUP_DATA="$PWD/data" SIGEV_BACKUP_REMOTE="$REMOTO"
 DESTINO="$PWD/work"
@@ -1542,6 +1553,17 @@ gpgconf --kill gpg-agent 2>/dev/null; rm -rf "$G"`,
       expect(r.rclone[0], falta).toMatch(/^rclone copy /);
       expect(r.datos, falta).toEqual(falta === "uploads" ? ["recibos"] : ["uploads"]);
     }
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("si falla el rclone copy, sale con error y la línea FAILED aunque el fallo sea adentro de una función, sin LAST_OK ni archivo de archivos"), () => {
+    // El rclone copy corre adentro de subir(): sin set -o errtrace el trap de error no lo ve.
+    const r = ensayarNocturno(":", "mentira:destino", { ...MENTIRAS, rclone: 'echo "rclone $*" >> "$RCLONE"; exit 1' });
+
+    expect(r.estado, r.salida).toBe("1");
+    expect(r.salida).toMatch(/\[backup\] FAILED at line \d+/);
+    expect(r.bases).toEqual(["sigev", "cbinfra", "sir_database"]);
+    expect(r.rclone).toHaveLength(1);
+    expect(r.carpeta.filter((nombre) => !nombre.endsWith(".sql.gz.gpg"))).toEqual([]);
   });
 
   it.skipIf(!BASH)(conBash("si falta la carpeta de trabajo, el nocturno falla al empezar con un mensaje claro y no la crea"), () => {
@@ -1727,13 +1749,16 @@ git ls-files -s deploy/backup/sigev-backup.sh
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: `sintaxis OK`; `100755`; en Windows `Tests  37 passed | 1 skipped (38)` (la que se saltea es la de permisos; en Linux, `38 passed`). Ninguna puede decir `SE SALTEA: no se encontró`.
+Esperado: `sintaxis OK`; `100755`; en Windows `Tests  38 passed | 1 skipped (39)` (la que se saltea es la de permisos; en Linux, `39 passed`). Ninguna puede decir `SE SALTEA: no se encontró`.
 
-- [ ] **Paso 6: Mutación (tres)**
+- [ ] **Paso 6: Mutación (seis)**
 
-1. Sacar `sir_database` del `for db in sigev cbinfra sir_database; do` y correr `npx vitest run tests/deploy-files.test.ts -t "las tres bases"`. Esperado: `2 failed` (la de texto y la que lo corre). Restaurar.
+1. Sacar `sir_database` del `for db in sigev cbinfra sir_database; do` y correr `npx vitest run tests/deploy-files.test.ts -t "las tres bases"`. Esperado: `3 failed` (la de texto, la que lo corre y "si falta uploads o recibos: quedan las tres bases…", que también las cuenta). Restaurar.
 2. Borrar la línea `umask 077` y correr `npx vitest run tests/deploy-files.test.ts -t "umask 077"`. Esperado: `1 failed`. Restaurar.
 3. Mover las tres líneas del sello (`date -u +%FT%TZ > "$TMP/LAST_OK"`, `chmod 644 …` y `mv …`) arriba del `if [ -n "$REMOTE" ]; then` de la poda del remoto y correr `npx vitest run tests/deploy-files.test.ts -t "es lo último que escribe"`. Esperado: `1 failed` (un `LAST_OK` escrito antes de la poda diría "backup completo" aunque la poda falle). Restaurar con `git checkout -- deploy/backup/sigev-backup.sh` y comprobar que todo vuelve a verde.
+4. Borrar la línea `set -o errtrace` y correr `npx vitest run tests/deploy-files.test.ts -t "nocturno|rclone copy|uploads o recibos|carpeta de trabajo"`. Esperado: `1 failed`, solo "si falla el rclone copy…": el fallo es adentro de `subir` y, sin `errtrace`, sale con error pero sin la línea `[backup] FAILED at line`. Restaurar.
+5. Agregar `  cp "$TMP/$db-$STAMP.sql.gz" "$WORK/"` arriba de `  cifrar "$db-$STAMP.sql.gz"` y correr `npx vitest run tests/deploy-files.test.ts -t "nocturno"`. Esperado: en rojo "el nocturno: umask 077…" (la lista cerrada de las líneas que nombran `WORK`; la regex de `(>|-czf|-o)` no ve un `cp`), y además las que lo corren y miran la carpeta. Restaurar.
+6. Agregar `echo x > "${WORK}/x.sql.gz"` debajo de la línea `tar -czf …` y correr `npx vitest run tests/deploy-files.test.ts -t "nocturno"`. Esperado: `2 failed` (la de texto, por la misma lista, y la que lo corre). Restaurar como en la 3.
 
 - [ ] **Paso 7: Revisión con Opus (Extra) y correcciones**
 
@@ -1784,7 +1809,10 @@ describe("deploy/backup: el previo a cada despliegue", () => {
     expect(codigo).toContain("umask 077");
     expect(codigo).toContain(`trap 'echo "[backup-predeploy] FAILED at line $LINENO" >&2' ERR`);
     expect(codigo.match(/\bmysqldump\b/g)).toHaveLength(1);
-    expect(codigo).toContain("mysqldump --single-transaction --routines sigev \\\n");
+    // La tubería entera: una línea de más abajo del mysqldump (un --databases otra sigev) volcaría otra base.
+    expect(codigo).toContain(
+      'mysqldump --single-transaction --routines sigev \\\n  | gzip \\\n  | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-file "$PASS_FILE" -o "$PARCIAL"\n',
+    );
     expect(codigo).not.toMatch(/cbinfra|sir_database|rclone/);
     expect(codigo).toContain("DEST=${SIGEV_PREDEPLOY_DIR:-/var/backups/sigev-predeploy}");
     expect(codigo).toContain("PASS_FILE=${SIGEV_BACKUP_PASS_FILE:-/root/.sigev_backup_pass}");
@@ -1796,13 +1824,40 @@ describe("deploy/backup: el previo a cada despliegue", () => {
     expect(codigo.indexOf('[ "$(id -u)" != 0 ]')).toBeLessThan(codigo.indexOf("mkdir -p"));
     expect(codigo.indexOf('[ "$(id -u)" != 0 ]')).toBeLessThan(codigo.indexOf("mysqldump "));
     expect(codigo).toContain('"-- Dump completed"*) ;;');
-    expect(codigo).toContain("KEEP=10");
+    expect(codigo).toMatch(/^KEEP=10$/m);
+  });
+
+  it("el previo: el parcial es de esta corrida, se publica con un enlace que nunca pisa, llega al disco antes del OK y la retención no borra el recién creado", () => {
+    const codigo = sinComentarios(previo());
+    const orden = [
+      'PARCIAL=""\n',
+      '[ ! -e "$OUT" ] || cortar "ya existe $OUT (un backup de este mismo minuto) y no se pisa.',
+      `trap '[ -z "$PARCIAL" ] || rm -f -- "$PARCIAL"' EXIT\n`,
+      'PARCIAL=$(mktemp "$OUT.parcial.XXXXXX")\n',
+      "mysqldump --single-transaction --routines sigev \\\n",
+      'FINAL=$(gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file "$PASS_FILE" "$PARCIAL" | gunzip | tail -n 1)\n',
+      'ln -- "$PARCIAL" "$OUT" || cortar "ya existe $OUT (otra corrida de este mismo minuto) y no se pisa."\n',
+      'sync -- "$OUT" "$DEST" || sync\n',
+      // Los parciales no terminan en .gpg: no cuentan entre los últimos 10.
+      'ls -1 "$DEST"/sigev-*.sql.gz.gpg | sort -r | tail -n +"$((KEEP + 1))" | while IFS= read -r viejo; do\n',
+      '  [ "$viejo" = "$OUT" ] || rm -f -- "$viejo"\n',
+      'echo "[backup-predeploy] OK $OUT"',
+    ];
+    let desde = 0;
+    for (const paso of orden) {
+      const posicion = codigo.indexOf(paso, desde);
+      expect(posicion, paso).toBeGreaterThanOrEqual(0);
+      desde = posicion + 1;
+    }
+    expect(codigo.trimEnd().endsWith('echo "[backup-predeploy] OK $OUT"')).toBe(true);
+    // Nada se publica con mv, que reemplaza sin avisar.
+    expect(codigo).not.toMatch(/\bmv\b/);
   });
 
   /** Corre el backup previo de verdad, con la carpeta de destino por variable (así no exige root). */
-  const ensayarPrevio = (preparar = ":", env: Record<string, string> = {}) =>
+  const ensayarPrevio = (preparar = ":", env: Record<string, string> = {}, mentiras = MENTIRAS) =>
     enCarpetaTemporal((carpeta) => {
-      programasDeMentira(carpeta, MENTIRAS);
+      programasDeMentira(carpeta, mentiras);
       const script = `${PREPARAR_ENSAYO}
 export SIGEV_PREDEPLOY_DIR="$PWD/destino" SIGEV_BACKUP_PASS_FILE="$PWD/clave"
 DESTINO="$PWD/destino"
@@ -1835,6 +1890,17 @@ ${INFORMAR_ENSAYO}`;
     expect(r.carpeta).toEqual([]);
   });
 
+  it.skipIf(!BASH || !GPG)(conGpg("el previo falla si mysqldump sale con error aunque el volcado parezca completo, y no deja ningún archivo"), () => {
+    // Sin pipefail la tubería valdría lo que sale gpg, y el final "-- Dump completed" no alcanza para saber que salió bien.
+    const r = ensayarPrevio(":", {}, { ...MENTIRAS, mysqldump: `${MENTIRAS.mysqldump}\nexit 2` });
+
+    expect(r.estado).not.toBe("0");
+    expect(r.salida).toMatch(/\[backup-predeploy\] FAILED at line \d+/);
+    expect(r.salida).not.toContain("[backup-predeploy] OK");
+    expect(r.bases).toEqual(["sigev"]);
+    expect(r.carpeta).toEqual([]);
+  });
+
   it.skipIf(!BASH || !GPG)(conGpg("el previo conserva los últimos 10 y no toca lo que no es suyo"), () => {
     const r = ensayarPrevio('mkdir destino; for d in 01 02 03 04 05 06 07 08 09 10 11 12; do echo x > "destino/sigev-2026-01-$d-0000.sql.gz.gpg"; done; echo otro > destino/otro.txt');
     const backups = r.carpeta.filter((nombre) => nombre.startsWith("sigev-"));
@@ -1847,9 +1913,20 @@ ${INFORMAR_ENSAYO}`;
     expect(r.carpeta).toContain("otro.txt");
   });
 
+  it.skipIf(!BASH || !GPG)(conGpg("el previo nunca borra el que acaba de crear, aunque haya 10 con nombres posteriores (el reloj volvió atrás)"), () => {
+    const r = ensayarPrevio('mkdir destino; for d in 01 02 03 04 05 06 07 08 09 10; do echo x > "destino/sigev-2099-01-$d-0000.sql.gz.gpg"; done');
+    const nuevo = /^\[backup-predeploy\] OK \S+\/destino\/(\S+)$/m.exec(r.salida)?.[1];
+
+    expect(r.estado, r.salida).toBe("0");
+    expect(nuevo).toMatch(/^sigev-\d{4}-\d{2}-\d{2}-\d{4}\.sql\.gz\.gpg$/);
+    expect(r.carpeta).toHaveLength(11);
+    expect(r.descifrado).toContain(`${nuevo} ok -- Dump completed`);
+  });
+
   it.skipIf(!BASH || !GPG)(conGpg("el previo no pisa un backup del mismo minuto: frena antes de volcar y lo deja como estaba"), () => {
-    // Uno con el nombre de este minuto y otro con el del que viene, por si el reloj cambia de minuto entre medio.
-    const r = ensayarPrevio('mkdir destino; for m in "$(date +%F-%H%M)" "$(date -d "+1 minute" +%F-%H%M)"; do echo anterior > "destino/sigev-$m.sql.gz.gpg"; done');
+    // Uno con el nombre de este minuto y otro con el del que viene, sacados de una sola lectura del reloj: el
+    // script lee el suyo después, así que su minuto es uno de los dos.
+    const r = ensayarPrevio('mkdir destino; T=$(date +%s); for m in "$(date -d "@$T" +%F-%H%M)" "$(date -d "@$((T + 60))" +%F-%H%M)"; do echo anterior > "destino/sigev-$m.sql.gz.gpg"; done');
 
     expect(r.estado).toBe("1");
     expect(r.salida).toMatch(/\[backup-predeploy\] ya existe \S+\/destino\/sigev-\S+\.sql\.gz\.gpg \(un backup de este mismo minuto\) y no se pisa/);
@@ -1858,6 +1935,19 @@ ${INFORMAR_ENSAYO}`;
     expect(r.carpeta).toHaveLength(2);
     // Los dos siguen siendo los de antes: ninguno pasó a ser un .gpg de verdad.
     expect(r.descifrado).toEqual(r.carpeta.map((nombre) => `${nombre} NO-DESCIFRA`));
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el previo frena si otra corrida del mismo minuto publica su archivo mientras este vuelca, y no lo pisa"), () => {
+    // El mysqldump de mentira hace de la otra corrida: deja el archivo final cuando la guarda de "ya existe" ya pasó.
+    const otraCorrida = 'for p in "$SIGEV_PREDEPLOY_DIR"/sigev-*.parcial*; do [ -e "$p" ] && echo "otra corrida" > "${p%.parcial*}"; done';
+    const r = ensayarPrevio(":", {}, { ...MENTIRAS, mysqldump: `${otraCorrida}\n${MENTIRAS.mysqldump}` });
+
+    expect(r.estado).toBe("1");
+    expect(r.salida).toMatch(/\[backup-predeploy\] ya existe \S+\/destino\/sigev-\S+\.sql\.gz\.gpg \(otra corrida de este mismo minuto\) y no se pisa/);
+    expect(r.salida).toMatch(/\[backup-predeploy\] FAILED at line \d+/);
+    // Queda solo el de la otra corrida, como estaba, y ningún parcial.
+    expect(r.carpeta).toHaveLength(1);
+    expect(r.descifrado).toEqual([`${r.carpeta[0]} NO-DESCIFRA`]);
   });
 
   it.skipIf(!BASH || !GPG || WINDOWS)(
@@ -1883,7 +1973,7 @@ Esperado: fallan las del previo (no existe el archivo) y las tres de "scripts de
 
 - [ ] **Paso 3: Crear `deploy/backup/sigev-backup-predeploy.sh`**
 
-Sigue los ocho puntos de la spec §5.1, más el de su sección 13 (no pisa un backup del mismo minuto). Contenido completo:
+Sigue los ocho puntos de la spec §5.1, más los de su sección 13: no pisa un backup del mismo minuto (punto 8), y el parcial propio de cada corrida, la publicación con `ln`, el `sync` y la retención que no borra el recién creado (punto 12). Contenido completo:
 
 ````bash
 #!/usr/bin/env bash
@@ -1936,13 +2026,16 @@ if [ ! -d "$DEST" ]; then
 fi
 
 OUT="$DEST/sigev-$(date +%F-%H%M).sql.gz.gpg"
-PARCIAL="$OUT.parcial"
+PARCIAL=""
 # Nunca pisa un backup. El nombre lleva la hora y el minuto: uno del mismo
 # minuto puede ser el único que guarda el estado anterior (el que se sacó
 # recién, antes de restaurar la base, por ejemplo).
 [ ! -e "$OUT" ] || cortar "ya existe $OUT (un backup de este mismo minuto) y no se pisa. Esperar un minuto y volver a correrlo."
-# Si algo falla, no queda un archivo a medias con nombre de backup.
-trap 'rm -f "$PARCIAL"' EXIT
+# Si algo falla, no queda un archivo a medias con nombre de backup. El parcial
+# tiene un nombre propio de esta corrida: dos corridas del mismo minuto nunca
+# escriben en el mismo archivo.
+trap '[ -z "$PARCIAL" ] || rm -f -- "$PARCIAL"' EXIT
+PARCIAL=$(mktemp "$OUT.parcial.XXXXXX")
 
 # El volcado nunca toca el disco sin cifrar.
 mysqldump --single-transaction --routines sigev \
@@ -1957,12 +2050,22 @@ case "$FINAL" in
   "-- Dump completed"*) ;;
   *) cortar "el volcado no termina en '-- Dump completed': ese archivo no cuenta como backup y se borró. No desplegar." ;;
 esac
-mv "$PARCIAL" "$OUT"
+# Se publica con un enlace y no con mv: ln nunca reemplaza. Si otra corrida de
+# este mismo minuto publicó el suyo después de la guarda de arriba, esta frena
+# y el de la otra queda como estaba. El parcial lo borra el trap al salir.
+ln -- "$PARCIAL" "$OUT" || cortar "ya existe $OUT (otra corrida de este mismo minuto) y no se pisa."
+# El archivo y su entrada en la carpeta, al disco antes de decir OK: si el
+# servidor se cae enseguida, sin esto puede quedar vacío con su nombre final.
+# Donde sync no puede con un archivo (en Git Bash, en la prueba, da "Permission
+# denied"), sync a secas, que baja todo.
+sync -- "$OUT" "$DEST" || sync
 
 # Quedan los últimos $KEEP (el nombre lleva la fecha y la hora: el orden por
-# nombre es el orden en el tiempo).
+# nombre es el orden en el tiempo; los parciales no terminan en .gpg y no
+# cuentan). El recién creado nunca se borra: si el reloj volvió atrás, su
+# nombre ordena antes que los de antes y sería el primero en irse.
 ls -1 "$DEST"/sigev-*.sql.gz.gpg | sort -r | tail -n +"$((KEEP + 1))" | while IFS= read -r viejo; do
-  rm -f -- "$viejo"
+  [ "$viejo" = "$OUT" ] || rm -f -- "$viejo"
 done
 
 echo "[backup-predeploy] OK $OUT"
@@ -1973,6 +2076,9 @@ Notas:
 - El volcado nunca toca el disco sin cifrar: va por una tubería hasta `gpg`.
 - `--no-symkey-cache` en la comprobación: sin eso, `gpg-agent` puede descifrar con lo que recuerda del cifrado de recién y la comprobación no probaría el archivo de la clave.
 - **Nunca pisa un backup del mismo minuto** (spec, sección 13). Salió de la revisión del plan, corriendo "Restaurar la base" del runbook contra una MariaDB 10.11 de verdad: el bloque saca un backup previo antes de tocar la base; si la carga falla y se lo vuelve a correr dentro del mismo minuto, el segundo backup tenía el mismo nombre y pisaba al primero, que era la única copia del estado anterior. Ahora el segundo frena antes de volcar.
+- **Tampoco lo pisa otra corrida que termina mientras esta vuelca** (spec, sección 13, punto 12). Cada corrida escribe en su propio parcial (`mktemp "$OUT.parcial.XXXXXX"`) y publica con `ln`, que a diferencia de `mv` nunca reemplaza: si el archivo final apareció después de la guarda de "ya existe", frena y el de la otra queda como estaba. El parcial lo borra el `trap` al salir, también cuando todo sale bien (el archivo final es otro nombre del mismo contenido). Sin `flock` a propósito: Git for Windows no lo trae, y la prueba corre el script de verdad. `ln` hace un enlace duro de verdad en Git Bash y en Ubuntu 22.04 (medido: dos nombres, el mismo número de inodo; borrado el parcial, el final sigue entero), y el archivo final queda en `600`.
+- **`sync -- "$OUT" "$DEST" || sync` antes del OK** (punto 12): sin eso, si el servidor se cae enseguida, en ext4 el archivo puede quedar vacío con su nombre final. En Ubuntu 22.04 (coreutils 8.32) `sync` con argumentos sincroniza el archivo y la carpeta y termina en 0 (medido como root en un contenedor 22.04). En Git Bash, en la prueba, el primero falla con `Permission denied` (no puede sincronizar un archivo abierto solo para leer) y corre `sync` a secas, que baja todo; un `sync` de coreutils anterior a 8.24 ignora los argumentos y termina en 0. En ningún caso el `sync` hace fallar el script.
+- **La retención nunca borra el recién creado** (punto 12): si el reloj volvió atrás (o cambió la zona horaria) y ya había 10 con nombres que ordenan después, el nuevo era el primero en irse y el script decía OK con un archivo que ya no existía. Los parciales no cuentan: no terminan en `.gpg`.
 
 - [ ] **Paso 4: Correr y ver pasar**
 
@@ -1984,16 +2090,25 @@ git ls-files -s deploy/backup/
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: `sintaxis OK`; los dos scripts de `deploy/backup/` en `100755`; en Windows `Tests  42 passed | 2 skipped (44)` (en Linux, `44 passed`).
+Esperado: `sintaxis OK`; los dos scripts de `deploy/backup/` en `100755`; en Windows `Tests  47 passed | 2 skipped (49)` (en Linux, `49 passed`).
 
-- [ ] **Paso 5: Mutación (dos)**
+- [ ] **Paso 5: Mutación (nueve)**
 
-1. Cambiar `"-- Dump completed"*) ;;` por `*"-"*) ;;` (deja pasar cualquier volcado) y correr `npx vitest run tests/deploy-files.test.ts -t "rechaza un volcado|verifica el final"`. Esperado: `2 failed`. Restaurar.
-2. Borrar la línea que empieza con `[ ! -e "$OUT" ] || cortar "ya existe` y correr `npx vitest run tests/deploy-files.test.ts -t "no pisa un backup"`. Esperado: `1 failed`. Restaurar con `git checkout -- deploy/backup/sigev-backup-predeploy.sh` y `git update-index --chmod=+x deploy/backup/sigev-backup-predeploy.sh`, y comprobar que todo vuelve a verde.
+Todas con `npx vitest run tests/deploy-files.test.ts -t "el previo"` salvo las dos primeras, que usan su propio filtro.
+
+1. Cambiar `"-- Dump completed"*) ;;` por `*) ;;` (deja pasar cualquier volcado) y correr con `-t "rechaza un volcado|verifica el final"`. Esperado: `2 failed`. Restaurar. (Un `*"-"*) ;;` no sirve de mutación: la última línea del volcado cortado de mentira no tiene ningún `-` y el script lo sigue rechazando.)
+2. Borrar la línea que empieza con `[ ! -e "$OUT" ] || cortar "ya existe` y correr con `-t "no pisa un backup"`. Esperado: `1 failed`. Restaurar.
+3. Cambiar `ln -- "$PARCIAL" "$OUT" || cortar "ya existe $OUT (otra corrida de este mismo minuto) y no se pisa."` por `mv -- "$PARCIAL" "$OUT"`. Esperado: `2 failed` (la de texto del parcial y la de la otra corrida que publica mientras esta vuelca: su archivo queda pisado). Restaurar.
+4. Cambiar `PARCIAL=$(mktemp "$OUT.parcial.XXXXXX")` por `PARCIAL="$OUT.parcial"`. Esperado: en rojo la de texto del parcial (y, según quién llegue primero, la de la otra corrida). Restaurar.
+5. Borrar la línea `sync -- "$OUT" "$DEST" || sync`. Esperado: `1 failed`, la de texto del parcial (lo que hace el `sync` no se ve en la prueba). Restaurar.
+6. Cambiar `  [ "$viejo" = "$OUT" ] || rm -f -- "$viejo"` por `  rm -f -- "$viejo"`. Esperado: `2 failed` (la de texto y "nunca borra el que acaba de crear…"). Restaurar.
+7. Agregar `  --databases otra sigev \` debajo de `mysqldump --single-transaction --routines sigev \`. Esperado: `1 failed`, la primera de texto, que fija la tubería entera (el `mysqldump` de mentira toma el último argumento y no lo ve). Restaurar.
+8. Cambiar `KEEP=10` por `KEEP=10${SIGEV_KEEP:-}`. Esperado: `1 failed`, la primera de texto (`^KEEP=10$`): con la variable sin definir vale 10 y la que lo corre pasa. Restaurar.
+9. Agregar `set +o pipefail` debajo de `umask 077`. Esperado: `1 failed`, "falla si mysqldump sale con error aunque el volcado parezca completo…": la línea `set -euo pipefail` sigue ahí, pero la tubería valdría lo que sale `gpg`. Restaurar con `git checkout -- deploy/backup/sigev-backup-predeploy.sh` y `git update-index --chmod=+x deploy/backup/sigev-backup-predeploy.sh`, y comprobar que todo vuelve a verde.
 
 - [ ] **Paso 6: Revisión con Opus (Extra) y correcciones**
 
-Subagente (`model: "opus"`, `effort: "xhigh"`) con la spec §5.1 (`deploy/backup/sigev-backup-predeploy.sh`, los ocho puntos), el bloque de backup de `docs/10` §4.1 que este script reemplaza (`git show origin/main:docs/10-runbook-dominio-produccion.md`, líneas 292 a 301) y el `git diff --cached`. Que recorra los ocho puntos y el punto de la sección 13 (no pisa un backup del mismo minuto), y que busque: un camino en que quede un archivo a medias con nombre de backup; un camino en que se borre o se pise un backup bueno antes de tener el nuevo; y si la exigencia de root se puede saltear en el servidor.
+Subagente (`model: "opus"`, `effort: "xhigh"`) con la spec §5.1 (`deploy/backup/sigev-backup-predeploy.sh`, los ocho puntos), el bloque de backup de `docs/10` §4.1 que este script reemplaza (`git show origin/main:docs/10-runbook-dominio-produccion.md`, líneas 292 a 301) y el `git diff --cached`. Que recorra los ocho puntos y los de la sección 13 (puntos 8 y 12), y que busque: un camino en que quede un archivo a medias con nombre de backup; un camino en que se borre o se pise un backup bueno antes de tener el nuevo; y si la exigencia de root se puede saltear en el servidor.
 
 - [ ] **Paso 7: Commit y push**
 
@@ -2034,6 +2149,17 @@ describe("deploy/nginx/vecinalciudadela.ar.conf", () => {
     expect(conf().indexOf("location /api/cron/ {")).toBeLessThan(conf().indexOf("location / {"));
   });
 
+  it("entre real_ip_header y location / no hay nada más que la location nueva", () => {
+    // Un `return 404;` a nivel server en vez de un comentario tiraría el sitio entero, y la guarda de A8 no lo ve.
+    const desde = conf().indexOf("    real_ip_header CF-Connecting-IP;\n");
+    const hasta = conf().indexOf("    location / {\n");
+
+    expect(desde).toBeGreaterThan(0);
+    expect(sinComentarios(conf().slice(desde, hasta))).toBe(
+      "    real_ip_header CF-Connecting-IP;\n\n    location /api/cron/ {\n        return 404;\n    }\n\n",
+    );
+  });
+
   it("todo lo demás, también el aviso de Mercado Pago (/api/webhooks/mp), lo atiende location / hacia 127.0.0.1:3006", () => {
     expect(conf().match(/^\s*location\s/gm)).toHaveLength(2);
     expect(location("/")).toContain("proxy_pass http://127.0.0.1:3006;");
@@ -2064,7 +2190,7 @@ describe("deploy/nginx/vecinalciudadela.ar.conf", () => {
 npx vitest run tests/deploy-files.test.ts -t "vecinalciudadela.ar.conf" 2>&1 | tail -n 10
 ```
 
-Esperado: `4 failed`, con `ENOENT`.
+Esperado: `5 failed`, con `ENOENT`.
 
 - [ ] **Paso 3: Crear `deploy/nginx/vecinalciudadela.ar.conf`**
 
@@ -2165,7 +2291,7 @@ wc -l deploy/nginx/vecinalciudadela.ar.conf
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: `i/lf    w/lf    attr/text eol=lf`; `83 deploy/nginx/vecinalciudadela.ar.conf`; en Windows `Tests  46 passed | 2 skipped (48)`.
+Esperado: `i/lf    w/lf    attr/text eol=lf`; `83 deploy/nginx/vecinalciudadela.ar.conf`; en Windows `Tests  52 passed | 2 skipped (54)`.
 
 - [ ] **Paso 5: Comparar con la copia del archivo del servidor**
 
@@ -2178,9 +2304,13 @@ test -f "$NOTAS" && diff "$NOTAS" deploy/nginx/vecinalciudadela.ar.conf | head -
 
 Esperado: la primera línea es `60a61,67` y las que siguen empiezan con `>`. Si la carpeta de notas ya no existe, este paso no se puede hacer en la PC: la comparación que vale es la del servidor (fase A8), que frena sola si hay otra diferencia.
 
-- [ ] **Paso 6: Mutación**
+- [ ] **Paso 6: Mutación (tres)**
 
-Cambiar `        return 404;` por `        proxy_pass http://127.0.0.1:3006;` y correr `npx vitest run tests/deploy-files.test.ts -t "vecinalciudadela.ar.conf"`. Esperado: `2 failed`. Restaurar con `git checkout -- deploy/nginx/vecinalciudadela.ar.conf`.
+Las tres con `npx vitest run tests/deploy-files.test.ts -t "vecinalciudadela.ar.conf"`, y cada una se restaura con `git checkout -- deploy/nginx/vecinalciudadela.ar.conf`.
+
+1. Cambiar `        return 404;` por `        proxy_pass http://127.0.0.1:3006;`. Esperado: `3 failed` (la de `/api/cron/`, la de las líneas entre `real_ip_header` y `location /`, y la que cuenta un solo `proxy_pass`).
+2. Cambiar la primera línea del comentario de la `location` nueva (`    # Las tareas programadas llaman a la app desde el mismo servidor, por`) por `    return 404;`, que a nivel server tiraría el sitio entero. Esperado: `1 failed`, "entre real_ip_header y location / no hay nada más que la location nueva" (la `location` sigue intacta y la guarda de A8 tampoco lo ve).
+3. Agregar `        add_header X-Prueba 1;` arriba del `return 404;` de la `location` nueva. Esperado: `1 failed`, la misma.
 
 - [ ] **Paso 7: Revisión con Opus (Extra) y correcciones**
 
@@ -2466,17 +2596,27 @@ describe("docs/infra/runbook.md", () => {
     expect(texto).toContain("-H @/srv/sigev/.cron-header");
     expect(texto).toContain("pm2 start deploy/ecosystem.config.cjs && pm2 save");
     // Restaurar la base: lo único que carga un volcado lo carga en la base sigev, y una sola vez. Los dos bloques
-    // (el que comprueba y el que restaura) frenan si el archivo no es un volcado de sigev, y el que restaura saca
-    // antes el backup previo, detiene la app antes de cargar y la arranca recién después.
+    // (el que comprueba y el que restaura) frenan si el archivo no es un volcado de sigev. El que restaura copia el
+    // archivo aparte ANTES del backup previo (que conserva los últimos 10 y puede borrarlo), saca el previo, detiene
+    // la app, carga la copia y la borra, y arranca la app recién después.
     expect(texto.match(/\|\s*mysql\b[^\n]*/g)).toEqual(["| mysql sigev"]);
     const restaurar = bloques(texto).filter((bloque) => bloque.includes("PEGAR_ARCHIVO"));
     expect(restaurar).toHaveLength(2);
     for (const bloque of restaurar) expect(bloque).toContain('case "${F##*/}" in sigev-*.sql.gz.gpg) ;;');
-    const enOrden = ["/etc/sigev/backup-predeploy.sh\n", "'pm2 stop sigev'\n", "| gunzip | mysql sigev\n", "pm2 start deploy/ecosystem.config.cjs && pm2 save'\n"].map((paso) =>
-      restaurar[1].indexOf(paso),
-    );
+    const copia = '\n  cp -- "$F" "$R"\n';
+    const enOrden = [
+      "\n  R=$(umask 077; mktemp /root/sigev-a-restaurar-XXXXXX.sql.gz.gpg)\n",
+      copia,
+      "\n  /etc/sigev/backup-predeploy.sh\n",
+      "'pm2 stop sigev'\n",
+      ' "$R" | gunzip | mysql sigev\n',
+      '\n  rm -f -- "$R"\n',
+      "pm2 start deploy/ecosystem.config.cjs && pm2 save'\n",
+    ].map((paso) => restaurar[1].indexOf(paso));
     expect(Math.min(...enOrden)).toBeGreaterThan(0);
     expect([...enOrden].sort((a, b) => a - b)).toEqual(enOrden);
+    // Después de la copia el bloque ya no lee F: el backup previo pudo haberlo borrado.
+    expect(restaurar[1].slice(restaurar[1].indexOf(copia) + copia.length)).not.toContain("$F");
   });
 
   it.skipIf(!BASH)(conBash("todos los bloques pasan bash -n, y también el script del corte y el de A6"), () => {
@@ -3229,7 +3369,7 @@ La última línea tiene que decir `-- Dump completed on` con la fecha y la hora 
 
 **Solo backups de la base `sigev`.** En `/var/sigev/backups` están también los volcados de `cbinfra` y de `sir_database`: cargar uno de esos sobre la base `sigev` no da ningún error, le agrega tablas ajenas y reemplaza las que se llamen igual. Por eso los dos bloques frenan si el nombre del archivo no empieza con `sigev-`. (Los backups previos de antes de la mudanza, `/root/backup-pre-deploy-*`, tampoco pasan esa guarda: si hiciera falta uno, se consulta.)
 
-Con el OK de Mariano, el bloque que restaura. Vuelve a comprobar el archivo, guarda el estado de ahora con el backup previo, detiene la app, carga el volcado, borra la caché de datos y arranca la app. Tarda segundos. Se corre a más de 30 minutos de una tarea programada: mientras dura, la app está detenida y una tarea que caiga en ese rato falla.
+Con el OK de Mariano, el bloque que restaura. Vuelve a comprobar el archivo, lo copia aparte, guarda el estado de ahora con el backup previo, detiene la app, carga la copia y la borra, borra la caché de datos y arranca la app. La copia hace falta porque el backup previo conserva los últimos 10: si el elegido es el más viejo de ellos, el previo lo borra, y la carga se cortaría con la app ya detenida. Tarda segundos. Se corre a más de 30 minutos de una tarea programada: mientras dura, la app está detenida y una tarea que caiga en ese rato falla.
 
 ```bash
 # En el servidor, como root. REEMPLAZA la base sigev. F es el mismo archivo del bloque anterior.
@@ -3242,9 +3382,14 @@ Con el OK de Mariano, el bloque que restaura. Vuelve a comprobar el archivo, gua
     "-- Dump completed"*) echo "$FINAL" ;;
     *) echo "FRENAR: $F no es un volcado completo (no se tocó nada)"; exit 1 ;;
   esac
+  # Se carga una copia: el backup previo de abajo conserva los últimos 10 y puede borrar el elegido.
+  R=$(umask 077; mktemp /root/sigev-a-restaurar-XXXXXX.sql.gz.gpg)
+  cp -- "$F" "$R"
+  echo "Copia para cargar: $R"
   /etc/sigev/backup-predeploy.sh
   sudo -u sigev -H bash -lc 'pm2 stop sigev'
-  gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file /root/.sigev_backup_pass "$F" | gunzip | mysql sigev
+  gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file /root/.sigev_backup_pass "$R" | gunzip | mysql sigev
+  rm -f -- "$R"
   sudo -u sigev -H rm -rf /srv/sigev/app/.next/cache/fetch-cache
   sudo -u sigev -H bash -lc 'cd /srv/sigev/app && pm2 start deploy/ecosystem.config.cjs && pm2 save'
   for i in $(seq 1 30); do
@@ -3255,7 +3400,9 @@ Con el OK de Mariano, el bloque que restaura. Vuelve a comprobar el archivo, gua
 )
 ```
 
-El bloque frena antes de tocar la base si el archivo no es un volcado completo, si el backup previo falla (también si ya hay uno de este mismo minuto: no lo pisa) o si la app no se pudo detener.
+El bloque frena antes de tocar la base si el archivo no es un volcado completo, si no se pudo copiar, si el backup previo falla (también si ya hay uno de este mismo minuto: no lo pisa) o si la app no se pudo detener.
+
+**La copia, `R`.** Es `/root/sigev-a-restaurar-XXXXXX.sql.gz.gpg` (cifrada como el original y legible solo por root; la ruta exacta sale en la línea `Copia para cargar:`), y el bloque la borra apenas termina bien la carga. **Si el bloque se corta después de copiarla, `R` queda en `/root`, a propósito**: puede ser la única copia que queda del backup elegido, porque el backup previo del propio bloque pudo haber borrado `F` al conservar los últimos 10. Para volver a intentar con ese mismo backup se pega la ruta de `R` en `F` (su nombre empieza con `sigev-` y pasa la guarda). Cuando la base quedó bien y ya no hace falta, se borra con `rm -f --` y esa ruta.
 
 **Si se cortó después de detener la app** (por ejemplo, el volcado dio un error a mitad de la carga), la app queda detenida a propósito: la base puede haber quedado a medio cargar, y **no se arranca la app contra una base así**. El estado de antes está en el backup que el propio bloque sacó al empezar (la línea `[backup-predeploy] OK` de su salida, con la ruta): se avisa a Mariano y, con su OK, se vuelve a correr el bloque con ese archivo en `F`. Si esa carga termina bien, el bloque arranca la app solo. Arrancarla a mano (`sudo -u sigev -H bash -lc 'cd /srv/sigev/app && pm2 start deploy/ecosystem.config.cjs && pm2 save'`) queda para cuando se sabe que la base está entera.
 
@@ -3530,12 +3677,13 @@ git add docs/infra/runbook.md tests/deploy-files.test.ts
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: en Windows `Tests  61 passed | 2 skipped (63)`. Tarda alrededor de un minuto: varias pruebas corren bash muchas veces.
+Esperado: en Windows `Tests  67 passed | 2 skipped (69)`. Tarda alrededor de un minuto: varias pruebas corren bash muchas veces.
 
-- [ ] **Paso 8: Mutación (dos)**
+- [ ] **Paso 8: Mutación (tres)**
 
 1. En `docs/infra/runbook.md`, sección 4.4, cambiar la línea `sudo -u sigev -H bash -lc 'pm2 flush sigev'` por `pm2 restart sigev` y correr `npx vitest run tests/deploy-files.test.ts -t "todo pm2 que cambia algo"`. Esperado: `1 failed`. Repetir cambiándola por `pm2 resurrect` (un verbo que la lista de la spec no nombra): también `1 failed`. Restaurar.
-2. En el script del corte (sección 3, B1 a B4), borrar la línea `if [ "$(date +%d)" = 01 ]; then frenar "hoy es día 1"; fi` y correr `npx vitest run tests/deploy-files.test.ts -t "frena sin tocar nada"`. Esperado: `1 failed`. Restaurar con `git checkout -- docs/infra/runbook.md` y comprobar que todo vuelve a verde.
+2. En "Restaurar la base" (sección 4.8), en el bloque que restaura, mover la línea `  cp -- "$F" "$R"` abajo de `  /etc/sigev/backup-predeploy.sh` y correr `npx vitest run tests/deploy-files.test.ts -t "los comandos nombran"`. Esperado: `1 failed` (la copia va antes del backup previo, que puede borrar el elegido). Repetir cambiando `"$R" | gunzip | mysql sigev` por `"$F" | gunzip | mysql sigev`: también `1 failed`. Restaurar.
+3. En el script del corte (sección 3, B1 a B4), borrar la línea `if [ "$(date +%d)" = 01 ]; then frenar "hoy es día 1"; fi` y correr `npx vitest run tests/deploy-files.test.ts -t "frena sin tocar nada"`. Esperado: `1 failed`. Restaurar con `git checkout -- docs/infra/runbook.md` y comprobar que todo vuelve a verde.
 
 - [ ] **Paso 9: Revisión con Opus (Extra) y correcciones**
 
@@ -4421,7 +4569,7 @@ npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 grep -c "" docs/10-runbook-dominio-produccion.md docs/11-preparacion-mp-sandbox-turnstile.md
 ```
 
-Esperado: en Windows `Tests  63 passed | 2 skipped (65)`. Si `main` no se movió, los documentos quedan en 1005 y 965 líneas (medido en la revisión del plan, aplicando estas ediciones a los archivos de `2fddbac`).
+Esperado: en Windows `Tests  69 passed | 2 skipped (71)`. Si `main` no se movió, los documentos quedan en 1005 y 965 líneas (medido en la revisión del plan, aplicando estas ediciones a los archivos de `2fddbac`).
 
 - [ ] **Paso 6: Lo que la prueba no mira**
 
@@ -5341,7 +5489,7 @@ grep -n "^version:\|^date:" docs/manuales/tecnica/T[123457]-*.md docs/manuales/r
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 4
 ```
 
-Esperado: el primer `grep` no lista nada; el segundo, `version: 1.1` y la fecha del día en los siete; las pruebas siguen en `63 passed | 2 skipped (65)`.
+Esperado: el primer `grep` no lista nada; el segundo, `version: 1.1` y la fecha del día en los siete; las pruebas siguen en `69 passed | 2 skipped (71)`.
 
 - [ ] **Paso 4: Revisión con Opus (Extra) y correcciones**
 
@@ -6261,7 +6409,7 @@ npm run build 2>&1 | tail -n 12
 Esperado:
 - `lint`: sin errores y sin avisos nuevos (ninguna variable sin usar en `tests/deploy-files.test.ts`).
 - `tsc=0`.
-- `npm test`: contra la línea de base del Paso 0.5, **un archivo más y 65 pruebas más**. En Windows: los pasados suben 63 y los salteados 2. Ninguna prueba de `deploy-files` puede decir `SE SALTEA: no se encontró`.
+- `npm test`: contra la línea de base del Paso 0.5, **un archivo más y 71 pruebas más**. En Windows: los pasados suben 69 y los salteados 2. Ninguna prueba de `deploy-files` puede decir `SE SALTEA: no se encontró`.
 - `test:integration`: igual que en la línea de base (esta rama no toca nada que esas pruebas miren).
 - `build`: en verde, sin avisos nuevos. Después, `rm -rf .next` si se va a volver al servidor de desarrollo.
 
@@ -6894,4 +7042,5 @@ Lo que puede trabar el turno, y qué se hace.
 - **Lo que no se pudo probar:** nada del servidor; el ingreso de la Tarea 11.A (necesita el `.env` local y un build); las dos pruebas de permisos (Linux); `npm test` de toda la suite con el archivo nuevo adentro; el índice de los Word.
 - **Revisión independiente del plan (28/11/2026, Fable; el informe quedó en las notas de la sesión, `mudanza-sigev-revision-plan-fable.md`).** Volvió a armar desde este plan cada archivo de `deploy/`, el archivo de pruebas, el runbook y los documentos editados, y los probó así. Lo que cambió en el plan: la luz verde de Mariano (encabezado y Parte 2); la unión a `main` con su comprobación (Tarea 13); el commit del plan como Paso 0.0; el backup previo ya no pisa un backup del mismo minuto (con su prueba: el archivo pasa a 64 pruebas, 62 y 2 en Windows); "Restaurar la base" solo acepta volcados de `sigev` y ya no dice de arrancar la app después de una carga cortada; la vuelta atrás de Nginx repone el archivo que estaba si la anterior no pasa `nginx -t` (la misma del bloque de F2 de la spec); "Volver atrás" frena ante un commit anterior a la mudanza; cinco pruebas más estrictas (el sello después de la poda del remoto; ningún `pm2` de root fuera de las excepciones, tampoco `resurrect`; el backup previo corta si no es root; root no escribe ningún crontab fuera de la fase E; ningún texto entre `<` y `>` en un bloque) y una que cuida "Restaurar la base" (un solo `mysql`, a la base `sigev`, después del backup previo y con la app detenida); los bloques que se completan a mano frenan si se pegan sin editar (`TAREA`, `HASTA` y la fecha de la bajada de Drive); trece ediciones de documentos que habían perdido su línea en blanco final; los conteos de líneas de `docs/10` y `docs/11`; dos menciones de `pm2 restart` en `docs/10`; el crontab de `sigev` entre lo que espera a Mariano; y la regla de no traer `main` a la carpeta vieja. Lo que corrió además: 44 mutaciones sobre las pruebas (4 sobrevivían como estaban y ahora dan rojo); los dos scripts de backup, `deploy.sh`, los bloques de restaurar y varios de las fases A y H, en contenedores Ubuntu 22.04 con permisos de verdad y una MariaDB 10.11 de verdad (gpg de mentira ahí); y el archivo de Nginx y su vuelta atrás con Nginx 1.18 de verdad.
 - **Revisiones por tarea de las Tareas 1 a 3 (28/11/2026, Opus; anotadas en `progress.md`).** Lo que cambió en el plan: tres pruebas más estrictas sin cambiar el conteo (la del ecosystem mira también `env_production` y cualquier otro `env_*`; la primera del crontab fija la línea entera de cada tarea, porque la guarda "sin -f" dejaba pasar un `-f` después de la URL, `--fail` o `-o /dev/null`; el ensayo entero de `deploy.sh` corre con un `NODE_ENV=production` heredado), un caso más en la del lector del `.env` (un valor con espacios adelante), una prueba nueva que hace fallar las migraciones y la compilación (antes, con `npx prisma migrate deploy || true` pasaban todas; el archivo pasa a 65 pruebas, 63 y 2 en Windows, y suben en uno los conteos de las Tareas 3 a 8) y dos cambios en `deploy.sh` (spec, sección 13, punto 11): `leer_env` saca los espacios del principio del valor y el script hace `unset NODE_ENV` antes de `npm ci`. Ocho mutaciones, cada una en rojo en una sola prueba.
+- **Revisiones por tarea de las Tareas 4 a 6 (28/11/2026, Opus; anotadas en `progress.md`).** Lo que cambió en el plan: seis pruebas nuevas (el archivo pasa a 71, 69 y 2 en Windows; los conteos de las Tareas 4 a 9 y del cierre suben en lo que corresponde): en el nocturno, una que hace fallar el `rclone copy` adentro de `subir` (sin `set -o errtrace` salía con error pero sin la línea `FAILED`, y todas pasaban); en Nginx, una que fija lo que hay entre `real_ip_header` y `location /` (un `return 404;` a nivel server pasaba todo, también la guarda de A8); en el previo, una de texto (parcial propio, `ln`, `sync`, retención), una que hace salir con error al `mysqldump` con un volcado completo (fija `pipefail` de verdad), una con 10 backups de nombres posteriores y una que simula otra corrida del mismo minuto que publica mientras esta vuelca. Más estrictas sin cambiar el conteo: la lista cerrada de las líneas del nocturno que nombran `WORK` (la regex no veía un `cp … "$WORK/"` ni un `> "${WORK}/…"`), la tubería entera del previo (un `--databases otra sigev` pasaba), `^KEEP=10$`, y la de "no pisa un backup del mismo minuto" saca sus dos nombres de una sola lectura del reloj (fallaba una vez cada ~25: 30 de 30 después). Cuatro cambios de comportamiento (spec, sección 13, punto 12): en el previo, la retención nunca borra el recién creado, cada corrida escribe en su propio parcial y publica con `ln` sin pisar, y `sync -- "$OUT" "$DEST" || sync` antes del OK; y "Restaurar la base" copia el archivo elegido antes del backup previo y carga la copia (el previo podía borrar el elegido si era el más viejo de los 10). Las mutaciones de las Tareas 4, 5 y 6 se actualizaron (y se corrigieron dos que el plan traía mal: la 1 de la Tarea 4 da 3 rojas, no 2, y la 1 de la Tarea 5 es `*) ;;`, no `*"-"*) ;;`), y la Tarea 7 suma una.
 - **Nombres:** `leer_env`, `revisar_env`, `codigo_http`, `exigir` (deploy.sh); `SIGEV_BACKUP_WORK`, `SIGEV_BACKUP_PASS_FILE`, `SIGEV_BACKUP_DATA`, `SIGEV_BACKUP_REMOTE`, `SIGEV_PREDEPLOY_DIR` (backups); `SCRIPTS`, `PREPARAR_ENSAYO`, `INFORMAR_ENSAYO`, `MENTIRAS`, `informe`, `ensayarNocturno`, `ensayarPrevio` (pruebas): con la misma grafía en todas las tareas.

@@ -676,6 +676,17 @@ describe("deploy/backup: el nocturno", () => {
     expect(codigo).not.toMatch(/(>|-czf|-o)\s*"\$WORK\/[^"\n]*\.(sql|gz)"/);
     expect(codigo).toContain('tar -czf "$TMP/files-$STAMP.tar.gz" -C "$DATA" uploads recibos');
     expect(codigo).toContain('mv "$TMP/$1.gpg" "$WORK/$1.gpg"');
+    // La lista cerrada de las líneas que nombran la carpeta de trabajo: un cp "$TMP/x.sql.gz" "$WORK/" o un
+    // > "${WORK}/x.sql.gz" que la regex de arriba no ve suma una línea y da rojo.
+    expect(codigo.split("\n").map((linea) => linea.trim()).filter((linea) => /\$\{?WORK\b/.test(linea))).toEqual([
+      expect.stringMatching(/^\[ -d "\$WORK" \] \|\| cortar /),
+      'rm -rf "$WORK"/.trabajo-*',
+      'TMP=$(mktemp -d "$WORK/.trabajo-XXXXXX")',
+      'mv "$TMP/$1.gpg" "$WORK/$1.gpg"',
+      'rclone copy "$WORK" "$REMOTE" --include "*-$STAMP*.gpg"',
+      `find "$WORK" -name '*.gpg' -mtime +"$RETENTION_DAYS" -delete`,
+      'mv "$TMP/LAST_OK" "$WORK/LAST_OK"',
+    ]);
   });
 
   it("el nocturno: las bases se suben antes de mirar uploads y recibos, y LAST_OK (644) es lo último que escribe", () => {
@@ -712,9 +723,9 @@ describe("deploy/backup: el nocturno", () => {
   });
 
   /** Corre el backup nocturno de verdad. `preparar` es bash que corre antes; `remoto`, el valor de SIGEV_BACKUP_REMOTE. */
-  const ensayarNocturno = (preparar = ":", remoto = "") =>
+  const ensayarNocturno = (preparar = ":", remoto = "", mentiras = MENTIRAS) =>
     enCarpetaTemporal((carpeta) => {
-      programasDeMentira(carpeta, MENTIRAS);
+      programasDeMentira(carpeta, mentiras);
       const script = `${PREPARAR_ENSAYO}
 export SIGEV_BACKUP_WORK="$PWD/work" SIGEV_BACKUP_PASS_FILE="$PWD/clave" SIGEV_BACKUP_DATA="$PWD/data" SIGEV_BACKUP_REMOTE="$REMOTO"
 DESTINO="$PWD/work"
@@ -798,6 +809,17 @@ gpgconf --kill gpg-agent 2>/dev/null; rm -rf "$G"`,
     }
   });
 
+  it.skipIf(!BASH || !GPG)(conGpg("si falla el rclone copy, sale con error y la línea FAILED aunque el fallo sea adentro de una función, sin LAST_OK ni archivo de archivos"), () => {
+    // El rclone copy corre adentro de subir(): sin set -o errtrace el trap de error no lo ve.
+    const r = ensayarNocturno(":", "mentira:destino", { ...MENTIRAS, rclone: 'echo "rclone $*" >> "$RCLONE"; exit 1' });
+
+    expect(r.estado, r.salida).toBe("1");
+    expect(r.salida).toMatch(/\[backup\] FAILED at line \d+/);
+    expect(r.bases).toEqual(["sigev", "cbinfra", "sir_database"]);
+    expect(r.rclone).toHaveLength(1);
+    expect(r.carpeta.filter((nombre) => !nombre.endsWith(".sql.gz.gpg"))).toEqual([]);
+  });
+
   it.skipIf(!BASH)(conBash("si falta la carpeta de trabajo, el nocturno falla al empezar con un mensaje claro y no la crea"), () => {
     const r = ensayarNocturno("rmdir work");
 
@@ -836,7 +858,10 @@ describe("deploy/backup: el previo a cada despliegue", () => {
     expect(codigo).toContain("umask 077");
     expect(codigo).toContain(`trap 'echo "[backup-predeploy] FAILED at line $LINENO" >&2' ERR`);
     expect(codigo.match(/\bmysqldump\b/g)).toHaveLength(1);
-    expect(codigo).toContain("mysqldump --single-transaction --routines sigev \\\n");
+    // La tubería entera: una línea de más abajo del mysqldump (un --databases otra sigev) volcaría otra base.
+    expect(codigo).toContain(
+      'mysqldump --single-transaction --routines sigev \\\n  | gzip \\\n  | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-file "$PASS_FILE" -o "$PARCIAL"\n',
+    );
     expect(codigo).not.toMatch(/cbinfra|sir_database|rclone/);
     expect(codigo).toContain("DEST=${SIGEV_PREDEPLOY_DIR:-/var/backups/sigev-predeploy}");
     expect(codigo).toContain("PASS_FILE=${SIGEV_BACKUP_PASS_FILE:-/root/.sigev_backup_pass}");
@@ -848,13 +873,40 @@ describe("deploy/backup: el previo a cada despliegue", () => {
     expect(codigo.indexOf('[ "$(id -u)" != 0 ]')).toBeLessThan(codigo.indexOf("mkdir -p"));
     expect(codigo.indexOf('[ "$(id -u)" != 0 ]')).toBeLessThan(codigo.indexOf("mysqldump "));
     expect(codigo).toContain('"-- Dump completed"*) ;;');
-    expect(codigo).toContain("KEEP=10");
+    expect(codigo).toMatch(/^KEEP=10$/m);
+  });
+
+  it("el previo: el parcial es de esta corrida, se publica con un enlace que nunca pisa, llega al disco antes del OK y la retención no borra el recién creado", () => {
+    const codigo = sinComentarios(previo());
+    const orden = [
+      'PARCIAL=""\n',
+      '[ ! -e "$OUT" ] || cortar "ya existe $OUT (un backup de este mismo minuto) y no se pisa.',
+      `trap '[ -z "$PARCIAL" ] || rm -f -- "$PARCIAL"' EXIT\n`,
+      'PARCIAL=$(mktemp "$OUT.parcial.XXXXXX")\n',
+      "mysqldump --single-transaction --routines sigev \\\n",
+      'FINAL=$(gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file "$PASS_FILE" "$PARCIAL" | gunzip | tail -n 1)\n',
+      'ln -- "$PARCIAL" "$OUT" || cortar "ya existe $OUT (otra corrida de este mismo minuto) y no se pisa."\n',
+      'sync -- "$OUT" "$DEST" || sync\n',
+      // Los parciales no terminan en .gpg: no cuentan entre los últimos 10.
+      'ls -1 "$DEST"/sigev-*.sql.gz.gpg | sort -r | tail -n +"$((KEEP + 1))" | while IFS= read -r viejo; do\n',
+      '  [ "$viejo" = "$OUT" ] || rm -f -- "$viejo"\n',
+      'echo "[backup-predeploy] OK $OUT"',
+    ];
+    let desde = 0;
+    for (const paso of orden) {
+      const posicion = codigo.indexOf(paso, desde);
+      expect(posicion, paso).toBeGreaterThanOrEqual(0);
+      desde = posicion + 1;
+    }
+    expect(codigo.trimEnd().endsWith('echo "[backup-predeploy] OK $OUT"')).toBe(true);
+    // Nada se publica con mv, que reemplaza sin avisar.
+    expect(codigo).not.toMatch(/\bmv\b/);
   });
 
   /** Corre el backup previo de verdad, con la carpeta de destino por variable (así no exige root). */
-  const ensayarPrevio = (preparar = ":", env: Record<string, string> = {}) =>
+  const ensayarPrevio = (preparar = ":", env: Record<string, string> = {}, mentiras = MENTIRAS) =>
     enCarpetaTemporal((carpeta) => {
-      programasDeMentira(carpeta, MENTIRAS);
+      programasDeMentira(carpeta, mentiras);
       const script = `${PREPARAR_ENSAYO}
 export SIGEV_PREDEPLOY_DIR="$PWD/destino" SIGEV_BACKUP_PASS_FILE="$PWD/clave"
 DESTINO="$PWD/destino"
@@ -887,6 +939,17 @@ ${INFORMAR_ENSAYO}`;
     expect(r.carpeta).toEqual([]);
   });
 
+  it.skipIf(!BASH || !GPG)(conGpg("el previo falla si mysqldump sale con error aunque el volcado parezca completo, y no deja ningún archivo"), () => {
+    // Sin pipefail la tubería valdría lo que sale gpg, y el final "-- Dump completed" no alcanza para saber que salió bien.
+    const r = ensayarPrevio(":", {}, { ...MENTIRAS, mysqldump: `${MENTIRAS.mysqldump}\nexit 2` });
+
+    expect(r.estado).not.toBe("0");
+    expect(r.salida).toMatch(/\[backup-predeploy\] FAILED at line \d+/);
+    expect(r.salida).not.toContain("[backup-predeploy] OK");
+    expect(r.bases).toEqual(["sigev"]);
+    expect(r.carpeta).toEqual([]);
+  });
+
   it.skipIf(!BASH || !GPG)(conGpg("el previo conserva los últimos 10 y no toca lo que no es suyo"), () => {
     const r = ensayarPrevio('mkdir destino; for d in 01 02 03 04 05 06 07 08 09 10 11 12; do echo x > "destino/sigev-2026-01-$d-0000.sql.gz.gpg"; done; echo otro > destino/otro.txt');
     const backups = r.carpeta.filter((nombre) => nombre.startsWith("sigev-"));
@@ -899,9 +962,20 @@ ${INFORMAR_ENSAYO}`;
     expect(r.carpeta).toContain("otro.txt");
   });
 
+  it.skipIf(!BASH || !GPG)(conGpg("el previo nunca borra el que acaba de crear, aunque haya 10 con nombres posteriores (el reloj volvió atrás)"), () => {
+    const r = ensayarPrevio('mkdir destino; for d in 01 02 03 04 05 06 07 08 09 10; do echo x > "destino/sigev-2099-01-$d-0000.sql.gz.gpg"; done');
+    const nuevo = /^\[backup-predeploy\] OK \S+\/destino\/(\S+)$/m.exec(r.salida)?.[1];
+
+    expect(r.estado, r.salida).toBe("0");
+    expect(nuevo).toMatch(/^sigev-\d{4}-\d{2}-\d{2}-\d{4}\.sql\.gz\.gpg$/);
+    expect(r.carpeta).toHaveLength(11);
+    expect(r.descifrado).toContain(`${nuevo} ok -- Dump completed`);
+  });
+
   it.skipIf(!BASH || !GPG)(conGpg("el previo no pisa un backup del mismo minuto: frena antes de volcar y lo deja como estaba"), () => {
-    // Uno con el nombre de este minuto y otro con el del que viene, por si el reloj cambia de minuto entre medio.
-    const r = ensayarPrevio('mkdir destino; for m in "$(date +%F-%H%M)" "$(date -d "+1 minute" +%F-%H%M)"; do echo anterior > "destino/sigev-$m.sql.gz.gpg"; done');
+    // Uno con el nombre de este minuto y otro con el del que viene, sacados de una sola lectura del reloj: el
+    // script lee el suyo después, así que su minuto es uno de los dos.
+    const r = ensayarPrevio('mkdir destino; T=$(date +%s); for m in "$(date -d "@$T" +%F-%H%M)" "$(date -d "@$((T + 60))" +%F-%H%M)"; do echo anterior > "destino/sigev-$m.sql.gz.gpg"; done');
 
     expect(r.estado).toBe("1");
     expect(r.salida).toMatch(/\[backup-predeploy\] ya existe \S+\/destino\/sigev-\S+\.sql\.gz\.gpg \(un backup de este mismo minuto\) y no se pisa/);
@@ -910,6 +984,19 @@ ${INFORMAR_ENSAYO}`;
     expect(r.carpeta).toHaveLength(2);
     // Los dos siguen siendo los de antes: ninguno pasó a ser un .gpg de verdad.
     expect(r.descifrado).toEqual(r.carpeta.map((nombre) => `${nombre} NO-DESCIFRA`));
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el previo frena si otra corrida del mismo minuto publica su archivo mientras este vuelca, y no lo pisa"), () => {
+    // El mysqldump de mentira hace de la otra corrida: deja el archivo final cuando la guarda de "ya existe" ya pasó.
+    const otraCorrida = 'for p in "$SIGEV_PREDEPLOY_DIR"/sigev-*.parcial*; do [ -e "$p" ] && echo "otra corrida" > "${p%.parcial*}"; done';
+    const r = ensayarPrevio(":", {}, { ...MENTIRAS, mysqldump: `${otraCorrida}\n${MENTIRAS.mysqldump}` });
+
+    expect(r.estado).toBe("1");
+    expect(r.salida).toMatch(/\[backup-predeploy\] ya existe \S+\/destino\/sigev-\S+\.sql\.gz\.gpg \(otra corrida de este mismo minuto\) y no se pisa/);
+    expect(r.salida).toMatch(/\[backup-predeploy\] FAILED at line \d+/);
+    // Queda solo el de la otra corrida, como estaba, y ningún parcial.
+    expect(r.carpeta).toHaveLength(1);
+    expect(r.descifrado).toEqual([`${r.carpeta[0]} NO-DESCIFRA`]);
   });
 
   it.skipIf(!BASH || !GPG || WINDOWS)(
@@ -941,6 +1028,17 @@ describe("deploy/nginx/vecinalciudadela.ar.conf", () => {
     // Antes de location /, dentro del server del dominio.
     expect(conf().indexOf("location /api/cron/ {")).toBeGreaterThan(conf().indexOf("server_name vecinalciudadela.ar;"));
     expect(conf().indexOf("location /api/cron/ {")).toBeLessThan(conf().indexOf("location / {"));
+  });
+
+  it("entre real_ip_header y location / no hay nada más que la location nueva", () => {
+    // Un `return 404;` a nivel server en vez de un comentario tiraría el sitio entero, y la guarda de A8 no lo ve.
+    const desde = conf().indexOf("    real_ip_header CF-Connecting-IP;\n");
+    const hasta = conf().indexOf("    location / {\n");
+
+    expect(desde).toBeGreaterThan(0);
+    expect(sinComentarios(conf().slice(desde, hasta))).toBe(
+      "    real_ip_header CF-Connecting-IP;\n\n    location /api/cron/ {\n        return 404;\n    }\n\n",
+    );
   });
 
   it("todo lo demás, también el aviso de Mercado Pago (/api/webhooks/mp), lo atiende location / hacia 127.0.0.1:3006", () => {
