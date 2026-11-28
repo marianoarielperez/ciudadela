@@ -529,7 +529,7 @@ echo "@@llamadas"; cat llamadas
 // ───────────────────────────── los scripts ─────────────────────────────
 
 /** Los scripts de deploy/. Cada tarea que suma uno lo agrega acá, en orden alfabético. */
-const SCRIPTS = ["deploy/scripts/deploy.sh"];
+const SCRIPTS = ["deploy/backup/sigev-backup.sh", "deploy/scripts/deploy.sh"];
 
 describe("scripts de deploy/", () => {
   it("son los esperados, ni uno más ni uno menos, y los viejos ya no están", () => {
@@ -543,6 +543,7 @@ describe("scripts de deploy/", () => {
 
     expect(enDisco.sort()).toEqual(SCRIPTS);
     expect(existe("deploy.sh")).toBe(false);
+    expect(existe("scripts", "backup.sh")).toBe(false);
   });
 
   it("están en el índice de git con modo ejecutable (100755)", () => {
@@ -563,4 +564,244 @@ describe("scripts de deploy/", () => {
       expect(r.status, script).toBe(0);
     }
   });
+});
+
+// ───────────────────────────── backups: el ensayo ─────────────────────────────
+
+// Lo que arma cada ensayo: carpetas de prueba, una clave de prueba, GNUPGHOME propio (en /tmp: gpg-agent
+// no arranca si la ruta de su carpeta es larga) y, adelante en el PATH, un mysqldump que anota qué base le
+// pidieron y escribe un volcado chico, y un rclone que solo anota que lo llamaron.
+const PREPARAR_ENSAYO = `
+set -u
+mkdir -p bin work data/uploads/news data/recibos
+echo foto > data/uploads/news/a.jpg; echo pdf > data/recibos/1.pdf
+printf 'clave-de-prueba' > clave
+: > bases.log; : > rclone.log
+G=$(mktemp -d /tmp/sg-XXXXXX)
+export GNUPGHOME="$G" PATH="$PWD/bin:$PATH" BASES="$PWD/bases.log" RCLONE="$PWD/rclone.log"
+HOY=$(date +%F)
+eval "\${PREPARAR:-:}"
+`;
+const INFORMAR_ENSAYO = `
+echo "@@salida"; cat salida.txt
+echo "@@bases"; cat bases.log
+echo "@@rclone"; cat rclone.log
+echo "@@datos"; ls -A data
+echo "@@descifrado"
+for f in "$DESTINO"/*.gpg; do
+  [ -e "$f" ] || continue
+  if gpg --batch --quiet --no-symkey-cache --decrypt --passphrase-file clave "$f" > claro.tmp 2>/dev/null; then
+    printf '%s ok %s\\n' "\${f##*/}" "$(gunzip -c claro.tmp 2>/dev/null | tail -n 1 | tr -cd '[:print:]' | cut -c1-17)"
+  else
+    printf '%s NO-DESCIFRA\\n' "\${f##*/}"
+  fi
+done
+echo "@@modos"; ( cd "$DESTINO" 2>/dev/null && stat -c '%a %n' * )
+gpgconf --kill gpg-agent 2>/dev/null; rm -rf "$G"
+`;
+const MENTIRAS: Record<string, string> = {
+  mysqldump: [
+    'for base in "$@"; do :; done',
+    'echo "$base" >> "$BASES"',
+    'echo "-- volcado de mentira de $base"',
+    'echo "CREATE TABLE t (id INT);"',
+    'if [ -z "${VOLCADO_CORTADO:-}" ]; then echo "-- Dump completed on 2026-11-28 10:00:00"; fi',
+  ].join("\n"),
+  rclone: 'echo "rclone $*" >> "$RCLONE"',
+};
+type Ensayo = { estado: string; salida: string; carpeta: string[]; bases: string[]; rclone: string[]; datos: string[]; descifrado: string[]; modos: string[] };
+const informe = (r: Corrida): Ensayo => {
+  const s = secciones(r.stdout);
+  return {
+    estado: s.estado?.[0] ?? `sin estado: ${r.stderr}`,
+    salida: (s.salida ?? []).join("\n"),
+    carpeta: (s.carpeta ?? []).sort(),
+    bases: s.bases ?? [],
+    rclone: s.rclone ?? [],
+    datos: (s.datos ?? []).sort(),
+    descifrado: (s.descifrado ?? []).sort(),
+    modos: (s.modos ?? []).sort(),
+  };
+};
+
+// ───────────────────────────── backup nocturno ─────────────────────────────
+
+describe("deploy/backup: el nocturno", () => {
+  const nocturno = () => leer("deploy", "backup", "sigev-backup.sh");
+
+  it("el nocturno sigue volcando las tres bases (nadie saca una sin querer), con el mismo cifrado y la misma retención", () => {
+    const codigo = sinComentarios(nocturno());
+
+    expect(codigo).toContain("for db in sigev cbinfra sir_database; do");
+    expect(codigo).toContain('mysqldump --single-transaction --routines "$db" | gzip > "$TMP/$db-$STAMP.sql.gz"');
+    expect(codigo).toContain('gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-file "$PASS_FILE"');
+    expect(codigo).toContain('rclone copy "$WORK" "$REMOTE" --include "*-$STAMP*.gpg"');
+    expect(codigo).toContain("RETENTION_DAYS=30");
+    expect(codigo).toContain(`find "$WORK" -name '*.gpg' -mtime +"$RETENTION_DAYS" -delete`);
+    // Acotado a *.gpg: sin el filtro borraría cualquier archivo viejo del Drive.
+    expect(codigo).toContain('rclone delete "$REMOTE" --min-age "${RETENTION_DAYS}d" --include "*.gpg"');
+    expect(codigo).toContain("set -euo pipefail");
+    expect(codigo).toContain(`trap 'echo "[backup] FAILED at line $LINENO" >&2' ERR`);
+  });
+
+  it("el nocturno: umask 077, los volcados en claro en una carpeta privada que se borra siempre, y de ahí solo salen los .gpg", () => {
+    const codigo = sinComentarios(nocturno());
+
+    expect(codigo.indexOf("umask 077")).toBeGreaterThan(0);
+    expect(codigo.indexOf("umask 077")).toBeLessThan(codigo.indexOf("STAMP="));
+    expect(codigo).toContain('TMP=$(mktemp -d "$WORK/.trabajo-XXXXXX")');
+    expect(codigo).toContain(`trap 'rm -rf "$TMP"' EXIT`);
+    // Los restos de una corrida cortada se borran antes de crear la carpeta privada.
+    expect(codigo.indexOf('rm -rf "$WORK"/.trabajo-*')).toBeGreaterThan(0);
+    expect(codigo.indexOf('rm -rf "$WORK"/.trabajo-*')).toBeLessThan(codigo.indexOf("TMP=$(mktemp"));
+    // Nada en claro se escribe directo en la carpeta de trabajo.
+    expect(codigo).not.toMatch(/(>|-czf|-o)\s*"\$WORK\/[^"\n]*\.(sql|gz)"/);
+    expect(codigo).toContain('tar -czf "$TMP/files-$STAMP.tar.gz" -C "$DATA" uploads recibos');
+    expect(codigo).toContain('mv "$TMP/$1.gpg" "$WORK/$1.gpg"');
+  });
+
+  it("el nocturno: las bases se suben antes de mirar uploads y recibos, y LAST_OK (644) es lo último que escribe", () => {
+    const codigo = sinComentarios(nocturno());
+    const cuerpo = codigo.slice(codigo.indexOf("for db in sigev cbinfra sir_database; do"));
+    // El sello va después de todo, también de la poda del remoto: si algo falla antes, no hay LAST_OK nuevo.
+    const orden = ["for db in", "\nsubir\n", 'for d in uploads recibos; do', 'tar -czf "$TMP/files-', "\nsubir\n", "find \"$WORK\"", 'rclone delete "$REMOTE"', 'date -u +%FT%TZ > "$TMP/LAST_OK"', 'chmod 644 "$TMP/LAST_OK"', 'mv "$TMP/LAST_OK" "$WORK/LAST_OK"', 'echo "[backup] OK $STAMP"'];
+    let desde = 0;
+    for (const paso of orden) {
+      const posicion = cuerpo.indexOf(paso, desde);
+      expect(posicion, paso).toBeGreaterThanOrEqual(0);
+      desde = posicion + 1;
+    }
+    expect(codigo.trimEnd().endsWith('echo "[backup] OK $STAMP"')).toBe(true);
+  });
+
+  it("el nocturno no crea ninguna carpeta: ni uploads, ni recibos, ni la de trabajo", () => {
+    const codigo = sinComentarios(nocturno());
+
+    expect(codigo).not.toMatch(/\bmkdir\b|\binstall\s+-d\b/);
+    expect(codigo).toContain('[ -d "$WORK" ] || cortar "no existe la carpeta de trabajo $WORK.');
+    expect(codigo).toContain('[ -d "$DATA/$d" ] || cortar "falta la carpeta $DATA/$d.');
+  });
+
+  it("el nocturno: las tres rutas se leen con ${VAR:-valor} y el remoto con ${VAR-valor}, y los valores por defecto son los de siempre", () => {
+    const codigo = sinComentarios(nocturno());
+
+    expect(codigo).toContain("WORK=${SIGEV_BACKUP_WORK:-/var/sigev/backups}");
+    expect(codigo).toContain("PASS_FILE=${SIGEV_BACKUP_PASS_FILE:-/root/.sigev_backup_pass}");
+    expect(codigo).toContain("DATA=${SIGEV_BACKUP_DATA:-/var/sigev}");
+    // Sin los dos puntos: definido vacío quiere decir "sin remoto".
+    expect(codigo).toContain("REMOTE=${SIGEV_BACKUP_REMOTE-gdrive:sigev-backups}");
+    expect(codigo.match(/\[ -n "\$REMOTE" \]/g)).toHaveLength(2);
+  });
+
+  /** Corre el backup nocturno de verdad. `preparar` es bash que corre antes; `remoto`, el valor de SIGEV_BACKUP_REMOTE. */
+  const ensayarNocturno = (preparar = ":", remoto = "") =>
+    enCarpetaTemporal((carpeta) => {
+      programasDeMentira(carpeta, MENTIRAS);
+      const script = `${PREPARAR_ENSAYO}
+export SIGEV_BACKUP_WORK="$PWD/work" SIGEV_BACKUP_PASS_FILE="$PWD/clave" SIGEV_BACKUP_DATA="$PWD/data" SIGEV_BACKUP_REMOTE="$REMOTO"
+DESTINO="$PWD/work"
+bash "$SCRIPT" > salida.txt 2>&1
+ESTADO=$?
+echo "@@estado"; echo "$ESTADO"
+echo "@@carpeta"; ls -A work 2>/dev/null
+${INFORMAR_ENSAYO}`;
+      return informe(bash(script, carpeta, { SCRIPT: paraBash("deploy", "backup", "sigev-backup.sh"), PREPARAR: preparar, REMOTO: remoto }));
+    });
+  const hoy = () => new Date().toLocaleDateString("sv-SE");
+
+  it.skipIf(!BASH || !GPG)(conGpg("el nocturno, corrido de verdad: pide las tres bases, deja solo los .gpg y LAST_OK, y sin remoto no llama a rclone"), () => {
+    // De antemano: un resto de una corrida cortada y un .gpg del mismo día que no es un backup.
+    const r = ensayarNocturno('mkdir work/.trabajo-viejo; echo claro > work/.trabajo-viejo/cbinfra.sql.gz; echo "no es un gpg" > "work/sigev-$HOY.sql.gz.gpg"');
+
+    expect(r.estado, r.salida).toBe("0");
+    expect(r.salida).toContain("[backup] OK ");
+    expect(r.bases).toEqual(["sigev", "cbinfra", "sir_database"]);
+    // Sin remoto no sube ni borra nada: el rclone de mentira no llega a ser invocado.
+    expect(r.rclone).toEqual([]);
+    const fecha = /^\[backup\] OK (\d{4}-\d{2}-\d{2})$/m.exec(r.salida)?.[1] ?? hoy();
+    // Nada en claro, sin la carpeta privada, y sin el resto de la corrida cortada.
+    expect(r.carpeta).toEqual(
+      ["LAST_OK", `cbinfra-${fecha}.sql.gz.gpg`, `files-${fecha}.tar.gz.gpg`, `sigev-${fecha}.sql.gz.gpg`, `sir_database-${fecha}.sql.gz.gpg`].sort(),
+    );
+    // Cada .gpg se descifra con la clave de prueba; el del mismo día quedó reemplazado por el nuevo.
+    expect(r.descifrado).toHaveLength(4);
+    for (const linea of r.descifrado) expect(linea).toContain(" ok ");
+    for (const base of ["sigev", "cbinfra", "sir_database"]) {
+      expect(r.descifrado).toContain(`${base}-${fecha}.sql.gz.gpg ok -- Dump completed`);
+    }
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el nocturno deja en LAST_OK una fecha que la app sabe leer"), () => {
+    enCarpetaTemporal((carpeta) => {
+      programasDeMentira(carpeta, MENTIRAS);
+      const r = bash(
+        `${PREPARAR_ENSAYO}
+export SIGEV_BACKUP_WORK="$PWD/work" SIGEV_BACKUP_PASS_FILE="$PWD/clave" SIGEV_BACKUP_DATA="$PWD/data" SIGEV_BACKUP_REMOTE=
+bash "$SCRIPT" > salida.txt 2>&1
+cat work/LAST_OK
+gpgconf --kill gpg-agent 2>/dev/null; rm -rf "$G"`,
+        carpeta,
+        { SCRIPT: paraBash("deploy", "backup", "sigev-backup.sh") },
+      );
+      const sello = r.stdout.trim();
+
+      expect(sello).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      // Es lo que hace src/lib/admin/health-backup.ts con el contenido del archivo.
+      expect(Math.abs(Date.now() - new Date(sello).getTime())).toBeLessThan(5 * 60_000);
+    });
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el nocturno con remoto: sube las bases, después los archivos, y recién entonces poda el remoto acotado a *.gpg"), () => {
+    const r = ensayarNocturno(":", "mentira:destino");
+    const fecha = /^\[backup\] OK (\d{4}-\d{2}-\d{2})$/m.exec(r.salida)?.[1];
+
+    expect(r.estado, r.salida).toBe("0");
+    expect(r.rclone).toEqual([
+      expect.stringMatching(new RegExp(`^rclone copy \\S+/work mentira:destino --include \\*-${fecha}\\*\\.gpg$`)),
+      expect.stringMatching(new RegExp(`^rclone copy \\S+/work mentira:destino --include \\*-${fecha}\\*\\.gpg$`)),
+      "rclone delete mentira:destino --min-age 30d --include *.gpg",
+    ]);
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("si falta uploads o recibos: quedan las tres bases cifradas y subidas, no hay archivo de archivos ni LAST_OK, falla nombrando la carpeta y no la crea"), () => {
+    for (const falta of ["uploads", "recibos"]) {
+      const r = ensayarNocturno(`rm -rf data/${falta}`, "mentira:destino");
+
+      expect(r.estado, falta).toBe("1");
+      expect(r.salida, falta).toMatch(new RegExp(`\\[backup\\] falta la carpeta \\S+/data/${falta}\\. No se crea\\.`));
+      expect(r.salida, falta).toMatch(/\[backup\] FAILED at line \d+/);
+      expect(r.bases, falta).toEqual(["sigev", "cbinfra", "sir_database"]);
+      expect(r.carpeta.filter((nombre) => nombre.endsWith(".sql.gz.gpg")), falta).toHaveLength(3);
+      expect(r.carpeta.filter((nombre) => !nombre.endsWith(".sql.gz.gpg")), falta).toEqual([]);
+      // Las bases se subieron antes de mirar las carpetas; no hubo poda del remoto.
+      expect(r.rclone, falta).toHaveLength(1);
+      expect(r.rclone[0], falta).toMatch(/^rclone copy /);
+      expect(r.datos, falta).toEqual(falta === "uploads" ? ["recibos"] : ["uploads"]);
+    }
+  });
+
+  it.skipIf(!BASH)(conBash("si falta la carpeta de trabajo, el nocturno falla al empezar con un mensaje claro y no la crea"), () => {
+    const r = ensayarNocturno("rmdir work");
+
+    expect(r.estado).toBe("1");
+    expect(r.salida).toMatch(/\[backup\] no existe la carpeta de trabajo \S+\/work\. No se crea/);
+    expect(r.salida).toMatch(/\[backup\] FAILED at line \d+/);
+    expect(r.bases).toEqual([]);
+    expect(r.carpeta).toEqual([]);
+  });
+
+  it.skipIf(!BASH || !GPG || WINDOWS)(
+    WINDOWS
+      ? "permisos: LAST_OK en 644 y cada .gpg en 600 (SE SALTEA en Windows: chmod no hace nada; se comprueba en el servidor, fase E1)"
+      : conGpg("permisos: LAST_OK en 644 y cada .gpg en 600, también el que reemplaza a uno legible por todos"),
+    () => {
+      const r = ensayarNocturno('echo viejo > "work/sigev-$HOY.sql.gz.gpg"; chmod 644 "work/sigev-$HOY.sql.gz.gpg"');
+      const cifrados = r.modos.filter((linea) => linea.endsWith(".gpg"));
+
+      expect(r.estado, r.salida).toBe("0");
+      expect(r.modos).toContain("644 LAST_OK");
+      expect(cifrados).toHaveLength(4);
+      for (const linea of cifrados) expect(linea).toMatch(/^600 /);
+    },
+  );
 });
