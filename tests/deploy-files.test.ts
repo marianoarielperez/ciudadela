@@ -1063,3 +1063,395 @@ describe("deploy/nginx/vecinalciudadela.ar.conf", () => {
     expect(conf()).toContain("client_max_body_size 15M;");
   });
 });
+
+// ───────────────────────────── runbook ─────────────────────────────
+
+describe("docs/infra/runbook.md", () => {
+  const runbook = () => leer("docs", "infra", "runbook.md");
+  /** Los bloques de comandos de un texto (lo que se copia y se pega). */
+  const bloques = (texto: string) => [...texto.matchAll(/^```bash\n([\s\S]*?)^```/gm)].map((m) => m[1]);
+  /** Las líneas de los bloques, sin las que son solo comentario. */
+  const comandos = (texto: string) =>
+    bloques(texto)
+      .flatMap((bloque) => bloque.split("\n"))
+      .filter((linea) => linea.trim() && !/^\s*#/.test(linea));
+  /** Una sección de primer nivel ("## 3. ..."), hasta la siguiente. */
+  const seccion = (numero: number) => {
+    const texto = runbook();
+    const desde = texto.indexOf(`\n## ${numero}. `);
+    const hasta = texto.indexOf(`\n## ${numero + 1}. `);
+    return desde < 0 ? "" : texto.slice(desde, hasta < 0 ? undefined : hasta);
+  };
+  const mudanza = () => seccion(3);
+  const fueraDeLaMudanza = () => runbook().replace(mudanza(), "");
+  /** Un script guardado con un heredoc (`<<'MARCA'` ... `MARCA`) dentro de la sección de la mudanza. */
+  const heredoc = (marca: string) => new RegExp(`<<'${marca}'\\n([\\s\\S]*?)\\n${marca}\\n`).exec(mudanza())?.[1];
+
+  it("tiene las secciones del diseño: reglas, foto, la mudanza con sus nueve fases, y la operación", () => {
+    const titulos = runbook().match(/^#{2,4} .*$/gm) ?? [];
+
+    for (const titulo of [
+      "## 1. Reglas y dónde queda cada cosa",
+      "## 2. Foto del estado",
+      "## 3. La mudanza",
+      "### 3.0 Cómo se leen los bloques",
+      "### 3.10 Qué es compartido en cada fase y cómo se comprueba que lo ajeno no cambió",
+      "### 3.11 Vuelta atrás, resumida",
+      "## 4. Operación",
+      "### 4.1 Desplegar",
+      "### 4.2 Volver atrás a un commit anterior",
+      "### 4.3 Si `deploy.sh` falla",
+      "### 4.4 Logs",
+      "### 4.5 Verificaciones de salud",
+      "### 4.6 Cambiar el `.env`",
+      "### 4.7 Tareas programadas",
+      "### 4.8 Backups",
+      "### 4.9 Nginx propio",
+      "### 4.10 Correr un script del repo",
+      "### 4.11 Lo que nunca se hace",
+    ]) {
+      expect(titulos, titulo).toContain(titulo);
+    }
+    expect(titulos.filter((titulo) => /^### Fase [0A-H]\. /.test(titulo)).map((titulo) => titulo.slice(9, 10))).toEqual([..."0ABCDEFGH"]);
+    for (const paso of ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "B0", "B1 a B4", "B5", "B6", "C1", "C2", "E1", "E2", "E3", "E4", "F0", "F1", "F2", "F3", "F4"]) {
+      expect(titulos.filter((titulo) => titulo.startsWith(`#### ${paso}. `)), paso).toHaveLength(1);
+    }
+  });
+
+  it("ningún bloque trae lo prohibido", () => {
+    const prohibido: Array<[string, RegExp]> = [
+      ["pm2 kill", /\bpm2\s+kill\b/],
+      ["pm2 delete all", /\bpm2\s+delete\s+all\b/],
+      ["pm2 stop all", /\bpm2\s+stop\s+all\b/],
+      ["pm2 update", /\bpm2\s+update\b/],
+      ["pm2 unstartup sin -u sigev", /\bpm2\s+unstartup\b(?!.*-u sigev)/],
+      ["pm2 env", /\bpm2\s+env\b/],
+      ["reiniciar Nginx", /systemctl\s+(restart|stop|start)\s+nginx|service\s+nginx\s+restart|nginx\s+-s\s+(stop|quit)/],
+      ["certbot --nginx", /certbot\s+--nginx/],
+      ["db push", /\bdb\s+push\b/],
+      ["docker ... prune", /\bdocker\b.*\bprune\b/],
+      // Mostrar, no escribir: `cat > archivo` (A3) no cuenta.
+      ["mostrar el .env", /\b(cat|less|more|head|tail)\s+[^|<>\n]*\.env\b/],
+      ["mostrar la cabecera", /\b(cat|less|more|head|tail)\s+[^|<>\n]*\.cron-header/],
+      // Un texto para completar entre < y >: bash lo lee como dos redirecciones, y la segunda puede vaciar un
+      // archivo. Lo que se completa a mano va como PEGAR_ALGO o AAAA-MM-DD, que frenan si se pegan sin editar.
+      ["un texto entre < y > para completar", /<[A-Za-zÁÉÍÓÚáéíóúñ][^<>]*>/],
+    ];
+    const lineas = comandos(runbook());
+
+    expect(lineas.length).toBeGreaterThan(300);
+    for (const [nombre, patron] of prohibido) {
+      expect(lineas.filter((linea) => patron.test(linea)), nombre).toEqual([]);
+    }
+    expect(runbook()).toContain("systemctl reload nginx");
+    // El crontab de root es compartido: fuera de la mudanza (fase E) root solo lo lee (crontab -l). El único
+    // crontab que la operación instala o borra es el de sigev, con `sudo -u sigev crontab ...`.
+    const escribeUnCrontabComoRoot = (linea: string) => {
+      // Sin los mensajes ni el comentario del final de la línea, que también dicen "crontab".
+      const comando = linea.replace(/\b(echo|volver|frenar) "[^"]*"/g, "").replace(/\s+#\s.*$/, "");
+      return [...comando.matchAll(/(?<![\w./-])crontab\s+(?!(?:-u\s+\S+\s+)?-l\b)/g)].some((m) => !comando.slice(0, m.index).endsWith("sudo -u sigev "));
+    };
+    expect(comandos(fueraDeLaMudanza()).filter(escribeUnCrontabComoRoot)).toEqual([]);
+    expect(comandos(mudanza()).filter(escribeUnCrontabComoRoot).map((linea) => linea.trim())).toEqual([
+      'crontab - < "$R"',
+      "crontab /root/crontab-root.antes-mudanza-sigev",
+    ]);
+  });
+
+  /** Las líneas con un pm2 que cambia algo y que no corre como sigev (no va después de `sudo -u sigev -H` en la misma línea). */
+  const pm2DeRoot = (texto: string) =>
+    comandos(texto)
+      .filter((linea) =>
+        [...linea.matchAll(/\bpm2\s+(start|stop|restart|reload|startOrReload|delete|save|install|set|flush)\b/g)].some(
+          (m) => !linea.slice(0, m.index).includes("sudo -u sigev -H "),
+        ),
+      )
+      .map((linea) => linea.trim());
+
+  it("todo pm2 que cambia algo corre como sigev; las excepciones son las de la mudanza, contadas y con nombre", () => {
+    expect(pm2DeRoot(fueraDeLaMudanza())).toEqual([]);
+    expect(pm2DeRoot(mudanza()).sort()).toEqual(
+      [
+        // B2, dentro del script del corte: detiene el SIGeV viejo en el PM2 de root.
+        'pm2 stop sigev || volver "pm2 stop sigev dio error"',
+        // La vuelta atrás de B, dentro del script del corte y a mano.
+        'pm2 start sigev || echo "FRENAR YA: el viejo no arrancó (pm2 start sigev): avisar enseguida"',
+        'pm2 start sigev || { echo "FRENAR YA: el viejo no arrancó (pm2 start sigev): avisar enseguida"; exit 1; }',
+        // C2: saca a SIGeV del PM2 de root y guarda la lista. Paso único.
+        "0) pm2 delete sigev ;;",
+        "pm2 save",
+        // La vuelta atrás de C: vuelve a crear el viejo.
+        `( cd /root/dev/ciudadela && pm2 start npm --name sigev -- start ) || echo "(pm2 no lo creó: si dice 'Script already launched', ya estaba creado; el código de abajo dice si atiende)"`,
+      ].sort(),
+    );
+    // A5: la única vez que root corre pm2 sobre lo de sigev, y siempre con -u sigev.
+    expect(comandos(runbook()).filter((linea) => /\bstartup\b/.test(linea)).map((linea) => linea.trim())).toEqual([
+      'env PATH="$NODE_DIR:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" "$PM2_BIN" startup systemd -u sigev --hp /srv/sigev',
+    ]);
+    // Y ningún otro pm2 de root, tampoco uno que la lista de arriba no nombra (resurrect, scale, reset...). Sacando
+    // los mensajes (echo, volver y frenar): fuera de la mudanza root no le pide nada a ningún PM2, y adentro, además
+    // de las excepciones, solo `pm2 jlist`, que lee.
+    const verbosDeRoot = (texto: string) =>
+      [
+        ...new Set(
+          comandos(texto)
+            .map((linea) => linea.replace(/\b(echo|volver|frenar) "[^"]*"/g, ""))
+            .flatMap((linea) =>
+              [...linea.matchAll(/\bpm2\s+([a-zA-Z]+)/g)].filter((m) => !linea.slice(0, m.index).includes("sudo -u sigev -H ")).map((m) => m[1]),
+            ),
+        ),
+      ].sort();
+    expect(verbosDeRoot(fueraDeLaMudanza())).toEqual([]);
+    expect(verbosDeRoot(mudanza())).toEqual(["delete", "jlist", "save", "start", "stop"]);
+  });
+
+  it("todo sudo es al usuario sigev, y lo de PM2 de sigev va con -H (sin -H buscaría la carpeta de root)", () => {
+    const lineas = comandos(runbook());
+
+    for (const linea of lineas) {
+      for (const m of linea.matchAll(/\bsudo\s+(-u\s+(\S+))?/g)) expect(m[2], linea.trim()).toBe("sigev");
+      // Un comando de pm2 (`pm2 start`, `pm2 logs`...), no una ruta como ~/.pm2/dump.pm2.
+      if (/sudo -u sigev\b.*\bpm2 [a-zA-Z]/.test(linea)) expect(linea, linea.trim()).toMatch(/sudo -u sigev -H bash -lc '[^']*\bpm2 [a-zA-Z]/);
+    }
+  });
+
+  it("pm2 jlist nunca crudo: siempre seguido del filtro de node; y el de root, solo con pm2-root activo", () => {
+    let vistos = 0;
+    for (const bloque of bloques(runbook())) {
+      bloque.split("\n").forEach((linea, i, lineas) => {
+        if (/^\s*#/.test(linea) || !linea.includes("pm2 jlist")) return;
+        vistos++;
+        expect(linea, linea.trim()).toMatch(/pm2 jlist'? \| node -e /);
+        if (!linea.includes("sudo -u sigev -H bash -lc 'pm2 jlist'")) {
+          expect(lineas.slice(0, i + 1).join("\n"), linea.trim()).toContain("systemctl is-active --quiet pm2-root");
+        }
+      });
+    }
+    expect(vistos).toBeGreaterThanOrEqual(10);
+  });
+
+  it("lo que no se puede cortar a la mitad corre desprendido de la sesión: nohup y la salida a un log de /root", () => {
+    for (const prefijo of ["sigev-deploy-", "sigev-a6-", "sigev-corte-", "sigev-backup-a-mano-"]) {
+      const suyos = bloques(runbook()).filter((bloque) => bloque.includes(`L=/root/${prefijo}$(date +%F-%H%M%S).log`));
+      expect(suyos.length, prefijo).toBeGreaterThan(0);
+      for (const bloque of suyos) expect(bloque, prefijo).toMatch(/\n\s*nohup [^\n]* > "\$L" 2>&1 < \/dev\/null &\n/);
+    }
+    const lineas = comandos(runbook());
+    // deploy.sh se lanza siempre con nohup y como sigev; el backup nocturno, siempre con nohup.
+    const despliegues = lineas.filter((linea) => /\bbash \/srv\/sigev\/app\/deploy\/scripts\/deploy\.sh/.test(linea));
+    expect(despliegues.length).toBeGreaterThanOrEqual(4);
+    for (const linea of despliegues) expect(linea.trim()).toBe('nohup sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh > "$L" 2>&1 < /dev/null &');
+    expect(lineas.filter((linea) => linea.trim().startsWith("/etc/sigev/backup.sh"))).toEqual([]);
+    expect(lineas.filter((linea) => linea.trim().startsWith("nohup /etc/sigev/backup.sh ")).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("antes de cada despliegue va el backup previo, en el mismo bloque", () => {
+    const conDespliegue = bloques(runbook()).filter((bloque) => bloque.includes("deploy/scripts/deploy.sh >"));
+
+    expect(conDespliegue.length).toBeGreaterThanOrEqual(4);
+    for (const bloque of conDespliegue) {
+      expect(bloque.indexOf("\n  /etc/sigev/backup-predeploy.sh\n")).toBeGreaterThan(0);
+      expect(bloque.indexOf("\n  /etc/sigev/backup-predeploy.sh\n")).toBeLessThan(bloque.indexOf("nohup sudo -u sigev -H bash"));
+      expect(bloque.startsWith("# En el servidor, como root")).toBe(true);
+      expect(bloque).toContain("( set -e\n");
+    }
+  });
+
+  it("ningún bloque ( set -e ... ) va seguido de && o de ||, ni dentro de un if", () => {
+    let vistos = 0;
+    for (const bloque of bloques(runbook())) {
+      const lineas = bloque.split("\n");
+      lineas.forEach((linea, i) => {
+        if (/^\( set -e\b/.test(linea)) vistos++;
+        expect(linea, linea).not.toMatch(/^\)\s*(&&|\|\|)/);
+        if (linea === ")") expect(lineas[i + 1] ?? "", bloque).not.toMatch(/^\s*(&&|\|\|)/);
+        expect(linea, linea).not.toMatch(/\bif\s+\(\s*set -e/);
+      });
+    }
+    expect(vistos).toBeGreaterThanOrEqual(40);
+  });
+
+  it("cada bloque dice en su primera línea dónde se corre", () => {
+    for (const bloque of bloques(runbook())) {
+      expect(bloque.split("\n")[0], bloque.slice(0, 80)).toMatch(/^# En (el servidor, como root|la PC, en Git Bash)/);
+    }
+  });
+
+  it("las vueltas atrás de B y de C no llevan set -e, toleran que la app no esté y borran la lista guardada del PM2 de sigev", () => {
+    const vueltas = bloques(mudanza()).filter((bloque) => /^# En el servidor, como root\. Vuelve al SIGeV viejo( después de la fase C)?\. Se puede correr más de una vez\.\n/.test(bloque));
+
+    expect(vueltas).toHaveLength(2);
+    for (const bloque of vueltas) {
+      expect(bloque).not.toContain("set -e");
+      expect(bloque).toContain(`sudo -u sigev -H bash -lc 'pm2 delete sigev' || echo "(el PM2 de sigev no tenía la app: se sigue)"`);
+      expect(bloque).toContain("sudo -u sigev -H rm -f /srv/sigev/.pm2/dump.pm2 /srv/sigev/.pm2/dump.pm2.bak");
+      expect(bloque).toContain("rm -rf /root/dev/ciudadela/.next/cache/fetch-cache");
+      expect(bloque.trimEnd().split("\n").at(-2)).toContain("-w 'GET / %{http_code}\\n'");
+    }
+    expect(vueltas[0]).toContain("pm2 start sigev || {");
+    expect(vueltas[1]).toContain("( cd /root/dev/ciudadela && pm2 start npm --name sigev -- start ) ||");
+  });
+
+  it("los comandos nombran los mismos archivos, puerto, usuario y sitio que deploy/", () => {
+    const texto = runbook();
+    // Todo archivo de deploy/ que el runbook nombra existe en el repo.
+    const nombrados = new Set([...texto.matchAll(/\bdeploy\/[\w./-]*[\w]\.(?:sh|cjs|crontab|conf)\b/g)].map((m) => m[0]));
+    expect([...nombrados].sort()).toEqual([
+      "deploy/backup/sigev-backup-predeploy.sh",
+      "deploy/backup/sigev-backup.sh",
+      "deploy/cron/sigev.crontab",
+      "deploy/ecosystem.config.cjs",
+      "deploy/nginx/vecinalciudadela.ar.conf",
+      "deploy/scripts/deploy.sh",
+    ]);
+    for (const archivo of nombrados) expect(existe(archivo), archivo).toBe(true);
+    for (const m of texto.matchAll(/HEAD:(deploy\/[\w/-]+\/)\$f/g)) expect(existe(m[1]), m[1]).toBe(true);
+    // El puerto de la app (el 3003 es el provisorio de la fase A7) y el Host de los pedidos directos.
+    const lineas = comandos(texto);
+    const puertos = new Set(lineas.flatMap((linea) => [...linea.matchAll(/127\.0\.0\.1:(\d+)\b(?!:)/g)].map((m) => m[1])));
+    expect([...puertos].sort()).toEqual(["3003", "3006"]);
+    for (const linea of lineas.filter((una) => una.includes("http://127.0.0.1:300"))) {
+      expect(linea, linea.trim()).toMatch(/-H ['"]Host: vecinalciudadela\.ar['"]/);
+    }
+    // Las copias de root y la cabecera, con los nombres que usan el crontab y deploy.sh.
+    expect(texto).toContain("install -o root -g root -m 700 \"$N/sigev-backup.sh\" /etc/sigev/backup.sh");
+    expect(texto).toContain("install -o root -g root -m 700 \"$N/sigev-backup-predeploy.sh\" /etc/sigev/backup-predeploy.sh");
+    expect(texto).toContain("'0 4 * * * /etc/sigev/backup.sh >> /var/log/sigev-backup.log 2>&1'");
+    expect(leer("deploy", "cron", "sigev.crontab")).toContain("-H @/srv/sigev/.cron-header");
+    expect(texto).toContain("-H @/srv/sigev/.cron-header");
+    expect(texto).toContain("pm2 start deploy/ecosystem.config.cjs && pm2 save");
+    // Restaurar la base: lo único que carga un volcado lo carga en la base sigev, y una sola vez. Los dos bloques
+    // (el que comprueba y el que restaura) frenan si el archivo no es un volcado de sigev. El que restaura copia el
+    // archivo aparte ANTES del backup previo (que conserva los últimos 10 y puede borrarlo), saca el previo, detiene
+    // la app, carga la copia y la borra, y arranca la app recién después.
+    expect(texto.match(/\|\s*mysql\b[^\n]*/g)).toEqual(["| mysql sigev"]);
+    const restaurar = bloques(texto).filter((bloque) => bloque.includes("PEGAR_ARCHIVO"));
+    expect(restaurar).toHaveLength(2);
+    for (const bloque of restaurar) expect(bloque).toContain('case "${F##*/}" in sigev-*.sql.gz.gpg) ;;');
+    const copia = '\n  cp -- "$F" "$R"\n';
+    const enOrden = [
+      "\n  R=$(umask 077; mktemp /root/sigev-a-restaurar-XXXXXX.sql.gz.gpg)\n",
+      copia,
+      "\n  /etc/sigev/backup-predeploy.sh\n",
+      "'pm2 stop sigev'\n",
+      ' "$R" | gunzip | mysql sigev\n',
+      '\n  rm -f -- "$R"\n',
+      "pm2 start deploy/ecosystem.config.cjs && pm2 save'\n",
+    ].map((paso) => restaurar[1].indexOf(paso));
+    expect(Math.min(...enOrden)).toBeGreaterThan(0);
+    expect([...enOrden].sort((a, b) => a - b)).toEqual(enOrden);
+    // Después de la copia el bloque ya no lee F: el backup previo pudo haberlo borrado.
+    expect(restaurar[1].slice(restaurar[1].indexOf(copia) + copia.length)).not.toContain("$F");
+  });
+
+  it.skipIf(!BASH)(conBash("todos los bloques pasan bash -n, y también el script del corte y el de A6"), () => {
+    enCarpetaTemporal((carpeta) => {
+      const todos = [...bloques(runbook()), heredoc("CORTE") ?? "exit 1 # falta el script del corte", heredoc("A6") ?? "exit 1 # falta el script de A6"];
+      todos.forEach((bloque, i) => writeFileSync(path.join(carpeta, `${String(i + 1).padStart(3, "0")}.sh`), bloque));
+      const r = bash('for f in *.sh; do bash -n "$f" 2>&1 | sed "s/^/$f: /"; done; ls | wc -l', carpeta);
+
+      expect(heredoc("CORTE")).toBeDefined();
+      expect(heredoc("A6")).toBeDefined();
+      expect(todos.length).toBeGreaterThan(100);
+      expect(r.stdout.trim()).toBe(String(todos.length));
+    });
+  });
+
+  // El script del corte, corrido de verdad con programas de mentira. Cada uno anota su llamada; ss y curl
+  // contestan según lo último que pasó: escucha el viejo (*:3006), el nuevo (127.0.0.1:3006) o nadie.
+  const MENTIRAS_DEL_CORTE: Record<string, string> = {
+    date: 'case "$1" in +%d) echo "${DIA:-15}" ;; +%H) echo "${HORA:-14}" ;; +%M) echo "${MINUTO:-00}" ;; *) echo "${HORA:-14}:${MINUTO:-00}:00" ;; esac',
+    id: 'echo "id $*" >> "$LLAMADAS"',
+    systemctl: 'echo "systemctl $*" >> "$LLAMADAS"',
+    chown: 'echo "chown $*" >> "$LLAMADAS"',
+    chgrp: 'echo "chgrp $*" >> "$LLAMADAS"',
+    find: 'echo "find $*" >> "$LLAMADAS"',
+    sleep: "exit 0",
+    pm2: 'echo "pm2 $*" >> "$LLAMADAS"',
+    sudo: 'echo "sudo $*" >> "$LLAMADAS"',
+    ss: [
+      "ultimo=$(grep -E '^(pm2 (stop|start) sigev|sudo .*pm2 (start deploy/ecosystem|delete sigev))' \"$LLAMADAS\" | tail -n 1)",
+      'case "$ultimo" in',
+      '  ""|"pm2 start sigev") echo "LISTEN 0 511 *:3006 *:*" ;;',
+      '  *"pm2 start deploy/ecosystem"*) echo "LISTEN 0 511 127.0.0.1:3006 0.0.0.0:*" ;;',
+      "esac",
+      "exit 0",
+    ].join("\n"),
+    curl: [
+      'echo "curl $*" >> "$LLAMADAS"',
+      'if grep -qx "pm2 start sigev" "$LLAMADAS"; then printf "%s" "${VIEJA:-200}"; else printf "%s" "${NUEVA:-200}"; fi',
+    ].join("\n"),
+  };
+  const cortar = (env: Record<string, string> = {}) =>
+    enCarpetaTemporal((carpeta) => {
+      programasDeMentira(carpeta, MENTIRAS_DEL_CORTE);
+      writeFileSync(path.join(carpeta, "corte.sh"), `${heredoc("CORTE")}\n`);
+      const r = bash(
+        ': > llamadas; export LLAMADAS="$PWD/llamadas" PATH="$PWD/bin:$PATH"; bash corte.sh > salida.txt 2>&1; ESTADO=$?; echo "@@estado"; echo "$ESTADO"; echo "@@salida"; cat salida.txt; echo "@@llamadas"; grep -vE "^(curl|id|systemctl) " llamadas',
+        carpeta,
+        env,
+      );
+      const s = secciones(r.stdout);
+      return { estado: s.estado?.[0], salida: s.salida ?? [], llamadas: s.llamadas ?? [] };
+    });
+
+  it.skipIf(!BASH)(conBash("el script del corte, con todo bien: cambia los dueños, detiene el viejo, arranca el nuevo y termina en Listo"), () => {
+    const r = cortar();
+
+    expect(r.estado, r.salida.join("\n")).toBe("0");
+    expect(r.salida.at(-1)).toBe("Listo: GET / 200 con la app nueva");
+    expect(r.llamadas).toEqual([
+      "sudo -u sigev -H test -f /srv/sigev/app/.next/BUILD_ID",
+      "sudo -u sigev test -s /srv/sigev/app/.env",
+      "chgrp sigev /var/sigev /var/sigev/backups",
+      "chown -R sigev:sigev /var/sigev/uploads /var/sigev/recibos",
+      "find /var/sigev/backups -maxdepth 1 -type f -name *.gpg -exec chmod 600 {} +",
+      "sudo -u sigev test -w /var/sigev/uploads",
+      "sudo -u sigev test -w /var/sigev/recibos",
+      "sudo -u sigev test -r /var/sigev/backups/LAST_OK",
+      "sudo -u sigev -H rm -rf /srv/sigev/app/.next/cache/fetch-cache",
+      "pm2 stop sigev",
+      // Lo que el viejo haya creado entre el primer chown y el stop quedó de root.
+      "chown -R sigev:sigev /var/sigev/uploads /var/sigev/recibos",
+      "sudo -u sigev -H bash -lc cd /srv/sigev/app && pm2 start deploy/ecosystem.config.cjs && pm2 save",
+    ]);
+  });
+
+  it.skipIf(!BASH)(conBash("el script del corte, si GET / nunca da 200: vuelve solo al SIGeV viejo y termina con FRENAR"), () => {
+    const r = cortar({ NUEVA: "503" });
+
+    expect(r.estado).toBe("1");
+    expect(r.llamadas.slice(-3)).toEqual([
+      "sudo -u sigev -H bash -lc pm2 delete sigev",
+      "sudo -u sigev -H rm -f /srv/sigev/.pm2/dump.pm2 /srv/sigev/.pm2/dump.pm2.bak",
+      "pm2 start sigev",
+    ]);
+    expect(r.salida.at(-1)).toMatch(/^FRENAR: el corte no se hizo y volvió el SIGeV viejo \(GET \/ 200\)\. Motivo: a los 60 segundos GET \/ dio 503 y no 200$/);
+    expect(r.salida.join("\n")).not.toContain("Listo:");
+
+    // Si el viejo tampoco contesta, lo dice con FRENAR YA.
+    const peor = cortar({ NUEVA: "503", VIEJA: "502" });
+    expect(peor.estado).toBe("1");
+    expect(peor.salida.at(-1)).toMatch(/^FRENAR YA: el corte no se hizo y el SIGeV viejo no contesta \(GET \/ 502\)/);
+  });
+
+  it.skipIf(!BASH)(conBash("el script del corte frena sin tocar nada el día 1 o a menos de 30 minutos de una tarea programada"), () => {
+    for (const [env, mensaje] of [
+      [{ DIA: "01" }, "FRENAR: hoy es día 1"],
+      [{ HORA: "03", MINUTO: "50" }, "FRENAR: es a 10 minutos de una tarea programada"],
+      [{ HORA: "00", MINUTO: "45" }, "FRENAR: es a 15 minutos de una tarea programada"],
+      [{ HORA: "00", MINUTO: "10" }, "FRENAR: es a 20 minutos de una tarea programada"],
+      [{ HORA: "10", MINUTO: "29" }, "FRENAR: es a 29 minutos de una tarea programada"],
+    ] as Array<[Record<string, string>, string]>) {
+      const r = cortar(env);
+      expect(r.estado, mensaje).toBe("1");
+      expect(r.salida.at(-1), mensaje).toContain(mensaje);
+      // Ni pm2, ni chown, ni chgrp: solo las guardas, que no cambian nada.
+      expect(r.llamadas.filter((linea) => /^(pm2|chown|chgrp|find) |pm2 /.test(linea)), mensaje).toEqual([]);
+    }
+    // Justo a 30 minutos, o cruzando la medianoche lejos de las 00:30, deja pasar.
+    for (const env of [{ HORA: "04", MINUTO: "30" }, { HORA: "23", MINUTO: "50" }]) {
+      expect(cortar(env).salida.at(-1)).toBe("Listo: GET / 200 con la app nueva");
+    }
+  });
+});
