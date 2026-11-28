@@ -799,8 +799,9 @@ duró 8 segundos. Desde ese día SIGeV corre como el usuario `sigev`, en `/srv/s
 con su PM2 (`pm2-sigev`), solo en `127.0.0.1:3006`, y ya no está en el PM2 de root. El
 primer despliegue con `deploy/scripts/deploy.sh` terminó en `Listo:` ese mismo día:
 **desde entonces rigen la sección 4 de `docs/infra/runbook.md` y "Despliegue sin esperar
-a Mariano"** (`docs/proceso-de-trabajo.md`). La regla 1 de `VPS.md` todavía no nombra
-esta excepción: lo decide Mariano (bitácora del kit, 28/11/2026, 16:10). Las cinco tareas programadas están en el
+a Mariano"** (`docs/proceso-de-trabajo.md`). La regla 1 de `VPS.md` nombra esta
+excepción desde el 28/11/2026, con el sí de Mariano: el despliegue normal en verde sale
+solo; lo compartido sigue esperando su OK. Las cinco tareas programadas están en el
 crontab de `sigev` y llaman a la app por `127.0.0.1`; el crontab de root tiene una sola
 línea, el backup de las 04:00 desde `/etc/sigev/backup.sh`, que sigue volcando también
 las bases de CB Infra y de sir. Desde internet `/api/cron/` devuelve 404, y
