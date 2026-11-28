@@ -31,7 +31,7 @@
 //   - que la subida de archivos está ATADA A LA LLAVE: el id de la presentación
 //     sale del token y de ningún campo del formulario, así que un POST armado a
 //     mano no puede depositar un archivo en la presentación de otro.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { PresentationStatus } from "@/generated/prisma/client";
 
 // El proceso vivo: 1ª instancia, con su plazo. La fecha es un mediodía UTC,
@@ -345,6 +345,15 @@ describe("resendPresentationLinkAction: mismo orden, y el texto según el estado
   // mandan a esperar cuando lo que tiene que hacer es actuar antes de una fecha
   // de la que cuelga su condición de socio.
   it("sobre una OBSERVADA manda el correo de corrección, con la fecha límite", async () => {
+    // `currentDeadline` le pregunta al RELOJ REAL si el plazo venció y, si
+    // venció, calla la fecha: "hoy" se congela dentro de la 1ª instancia, entre
+    // SUBMITTED_AT y FIRST_ENDS_AT. Sólo `Date`: `after()` está doblado y en
+    // este camino no hay temporizadores.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-15T15:00:00Z")); // 12:00 en Argentina
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     await seed({
       status: "observed",
       submittedAt: SUBMITTED_AT,

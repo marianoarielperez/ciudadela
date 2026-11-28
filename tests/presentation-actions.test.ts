@@ -15,7 +15,7 @@
 // mandamos por correo cuando lo revisamos" sin que ese detalle exista en ningún
 // lado: un callejón sin salida con el plazo corriendo. El test es lo que
 // obliga.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@/lib/auth/require-admin", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { actionToken: { deleteMany: vi.fn() } } }));
@@ -95,6 +95,18 @@ const PROCESS = {
   secondEndsAt: null,
 };
 
+// `currentDeadline` le pregunta al RELOJ REAL si el plazo ya venció (`now =
+// new Date()`) y, si venció, calla la fecha. Sin fijar "hoy", los dos casos que
+// afirman la fecha límite se ponen rojos desde el 02/11/2026. Se congela sólo
+// `Date` —en este camino no hay temporizadores— y sólo en esos dos casos.
+function duringFirstInstance(): void {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-15T15:00:00Z")); // 12:00 en Argentina
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   (requireAdmin as MockedFn).mockResolvedValue(admin);
@@ -102,6 +114,7 @@ beforeEach(() => {
 
 describe("observePresentationAction", () => {
   it("le entrega la NOTA a la plantilla del correo", async () => {
+    duringFirstInstance();
     (presentations.observe as MockedFn).mockResolvedValue({
       ok: true,
       presentationId: 5,
@@ -249,6 +262,7 @@ describe("rejectPresentationAction", () => {
   // avisó, y el vecino tendría que ir a la sede a preguntar algo que ya estaba
   // dicho, con el plazo del Art. 9° bis corriendo.
   it("le entrega el MOTIVO a la plantilla del correo", async () => {
+    duringFirstInstance();
     rejected();
 
     const res = await rejectPresentationAction({}, form({ presentationId: "5", note: "La foto del frente es de otra persona." }));
