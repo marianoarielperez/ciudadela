@@ -31,6 +31,7 @@ import { CONFIG_KEYS } from "@/lib/config";
 import { isUniqueViolation } from "@/lib/treasury/unique-violation";
 import { civilDayOf } from "@/lib/treasury/periods";
 import { CACHE_TAGS } from "@/lib/cache-tags";
+import { emailPauseKey, isPausableEmailKind, resolvePause } from "@/lib/email/kinds";
 
 // Sin `export`: en un módulo "use server" todo lo exportado tiene que ser una
 // función async (es un endpoint).
@@ -175,6 +176,69 @@ export async function updateConfigAction(
   }
 
   redirect("/admin/configuracion?guardado=1");
+}
+
+// ── Pausa de correos (spec 2026-11-28 §5.5) ───────────────────────────────────
+//
+// Pausa o reanuda UNO de los cuatro correos pausables (`@/lib/email/kinds`). Los
+// interruptores de la pestaña Avisos no son campos del formulario de 9 claves:
+// son botones que llaman a esta action con un OBJETO `{ kind, paused }`, y por
+// eso un "Guardar" de `updateConfigAction` nunca toca una pausa.
+//
+// Mismo endpoint público que las demás de este archivo: `requireSuperadmin()`
+// es lo primero, y todo lo que llega se valida acá adentro. La clave de la fila
+// sale del `kind` VALIDADO contra la lista del catálogo, nunca del pedido: así
+// ni un campo de más ni un `kind` armado a mano pueden escribir otra clave de
+// `Configuration`, y los veintidós que no se pueden pausar no se pausan tampoco
+// por acá.
+//
+// Reanudar ESCRIBE `false` y no borra la fila: sin fila, los dos recordatorios
+// vuelven a nacer pausados de fábrica (`resolvePause`).
+const emailPauseSchema = z.object({ kind: z.string(), paused: z.boolean() });
+
+export async function setEmailPauseAction(raw: unknown): Promise<ActionState> {
+  const actor = await requireSuperadmin();
+  if (!actor.ok) return { error: actor.error };
+  // `?? {}` como en el lote de valores: un cuerpo nulo es un pedido inválido, no
+  // un error de zod en inglés. El texto es fijo porque estos campos no los
+  // escribe nadie: los manda el botón, y uno raro es un POST a mano.
+  const parsed = emailPauseSchema.safeParse(raw ?? {});
+  if (!parsed.success) return { error: "Pedido inválido." };
+  const { kind, paused } = parsed.data;
+  if (!isPausableEmailKind(kind)) return { error: "Ese correo no se puede pausar." };
+
+  const key = emailPauseKey(kind);
+  const previous = await prisma.configuration.findUnique({ where: { key } });
+  // El estado EFECTIVO anterior, con la misma función que decide en el mailer:
+  // sin fila (o con un valor que no es booleano) es el de fábrica. Así el
+  // asiento del primer "reanudar" dice `from: true` —el recordatorio estaba
+  // pausado— y no un `null` que se leería como "no existía".
+  const from = resolvePause(kind, previous?.value);
+
+  // Un pedido que no cambia nada no es un evento, igual que en el guardado de
+  // las 9 claves: ni fila tocada ni asiento. La pantalla vuelve a Avisos igual.
+  if (from !== paused) {
+    await prisma.configuration.upsert({
+      where: { key },
+      update: { value: paused, updatedBy: actor.actorId },
+      create: { key, value: paused, updatedBy: actor.actorId },
+    });
+    // Sin invalidar caché: nada cacheado lee estas claves. El mailer las
+    // consulta en cada envío, así que el cambio rige desde el próximo correo.
+    await audit({
+      userId: actor.actorId,
+      action: paused ? "email_pause" : "email_resume",
+      entity: "configuration",
+      entityId: key,
+      detail: { kind, from, to: paused },
+      ip: await clientIp(),
+    });
+  }
+
+  // Fuera de cualquier try: `redirect` funciona tirando una excepción. Llamada
+  // desde un `startTransition` del cliente, Next la convierte en una navegación
+  // del router, y la pantalla abre en Avisos con el cartel que corresponde.
+  redirect(`/admin/configuracion?tab=avisos&correo=${paused ? "pausado" : "reanudado"}`);
 }
 
 // ── Valor de cuota (M4, REG-34) ───────────────────────────────────────────────

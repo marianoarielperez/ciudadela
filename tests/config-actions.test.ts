@@ -210,6 +210,33 @@ describe("updateConfigAction", () => {
     expect(audit).toHaveBeenCalledTimes(1);
   });
 
+  // La pausa de correos (spec 2026-11-28 §5.5) vive en la misma tabla pero NO es
+  // parte de este formulario: los interruptores llaman a su propia action. Este
+  // guardado escribe sus 9 claves siempre, así que si alguna vez leyera claves
+  // del POST, un "Guardar" cualquiera podría reanudar un recordatorio sin
+  // asiento de pausa. Los campos de más son lo que mandaría un POST a mano.
+  it("guardar las 9 claves no toca ninguna clave de pausa, tampoco si el POST trae campos de más", async () => {
+    const fd = form(filled);
+    fd.append("correo_pausado:fee_reminder", "false");
+    fd.append("kind", "fee_reminder");
+    fd.append("paused", "false");
+    const result = await updateConfigAction({}, fd);
+    expect(result).toBeUndefined();
+    // Las 9 se escribieron: la prueba no pasa por un rechazo de validación.
+    expect(prismaMock.configuration.upsert).toHaveBeenCalledTimes(KEYS);
+    for (const call of prismaMock.configuration.upsert.mock.calls as unknown as Array<
+      [{ where: { key: string } }]
+    >) {
+      expect(call[0].where.key.startsWith("correo_pausado:")).toBe(false);
+    }
+    for (const call of prismaMock.configuration.findUnique.mock.calls) {
+      expect(call[0].where.key.startsWith("correo_pausado:")).toBe(false);
+    }
+    for (const call of vi.mocked(audit).mock.calls) {
+      expect(String(call[0].entityId).startsWith("correo_pausado:")).toBe(false);
+    }
+  });
+
   // ESTE es el punto de la pantalla: destildar el checkbox tiene que APAGAR el
   // alta de socios. El navegador no manda nada cuando está destildado, así que si
   // la action tratara la ausencia como "no tocar", el superadmin creería haber
