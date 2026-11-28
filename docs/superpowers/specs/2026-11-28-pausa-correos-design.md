@@ -1,6 +1,6 @@
 # Pausa de correos por tipo: diseño
 
-**Fecha:** 28/11/2026 · **Estado:** pendiente de aprobación del operador (Freno 1) ·
+**Fecha:** 28/11/2026 · **Estado:** aprobada por el operador el 28/11/2026 (Freno 1) ·
 **Maqueta:** `docs/mockups/2026-11-28-pausa-correos.html` ·
 **Sensible:** toca un cron de cobro y un archivo de `src/lib/treasury`, por el lado del
 correo. Sin migración.
