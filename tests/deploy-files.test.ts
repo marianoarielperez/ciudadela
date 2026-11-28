@@ -166,3 +166,79 @@ describe("deploy/ecosystem.config.cjs", () => {
     expect(puertoYHost(start)).toEqual(puertoYHost(apps[0].args));
   });
 });
+
+// ───────────────────────────── crontab ─────────────────────────────
+
+/** Los problemas de una línea de crontab con el %: sin escapar (cron corta ahí el comando), o entre comillas. */
+function problemasConPorcentaje(linea: string): string[] {
+  const problemas: string[] = [];
+  let comilla: string | null = null;
+  for (let i = 0; i < linea.length; i++) {
+    const c = linea[i];
+    if (comilla) {
+      if (c === comilla) comilla = null;
+      else if (c === "%") problemas.push(`% entre comillas en la columna ${i + 1}`);
+    } else if (c === '"' || c === "'") comilla = c;
+    else if (c === "%" && linea[i - 1] !== "\\") problemas.push(`% sin escapar en la columna ${i + 1}`);
+  }
+  return problemas;
+}
+
+describe("deploy/cron/sigev.crontab", () => {
+  const TAREAS: Record<string, string> = {
+    accrual: "30 0 * * *",
+    reconcile: "17 3 * * *",
+    digest: "30 7 * * *",
+    applications: "5 8 * * *",
+    reminder: "0 10 * * *",
+  };
+  /** Las líneas de tareas (sin comentarios, líneas en blanco ni variables). */
+  const lineas = () =>
+    leer("deploy", "cron", "sigev.crontab")
+      .split("\n")
+      .filter((linea) => linea.trim() && !linea.trim().startsWith("#") && !/^\w+=/.test(linea));
+
+  it("exactamente las cinco tareas, cada una a su hora y con su log", () => {
+    expect(leer("deploy", "cron", "sigev.crontab")).toMatch(/^PATH=\/usr\/local\/bin:\/usr\/bin:\/bin$/m);
+    expect(lineas()).toHaveLength(5);
+    for (const [tarea, hora] of Object.entries(TAREAS)) {
+      const suyas = lineas().filter((linea) => linea.includes(`/api/cron/${tarea} `));
+      expect(suyas, tarea).toHaveLength(1);
+      expect(suyas[0].startsWith(`${hora} { date -Iseconds; curl `), tarea).toBe(true);
+      expect(suyas[0].endsWith(`; } >> /srv/sigev/logs/cron-${tarea}.log 2>&1`), tarea).toBe(true);
+    }
+  });
+
+  it("cada tarea del crontab existe como ruta de la app, y no falta ninguna ruta", () => {
+    const rutas = readdirSync(path.join(RAIZ, "src", "app", "api", "cron"), { withFileTypes: true })
+      .filter((entrada) => entrada.isDirectory() && existe("src", "app", "api", "cron", entrada.name, "route.ts"))
+      .map((entrada) => entrada.name)
+      .sort();
+
+    expect(rutas).toEqual(Object.keys(TAREAS).sort());
+  });
+
+  it("llama a la app por 127.0.0.1:3006 con POST, tiempo máximo y el secreto en el archivo de la cabecera: nunca en la línea de comandos", () => {
+    for (const linea of lineas()) {
+      expect(linea).toContain(
+        'curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/',
+      );
+      expect(linea).toMatch(/ --max-time \d+ /);
+      // Sin -f: el cuerpo de un 207 o de un 500 tiene que quedar en el log.
+      expect(linea).not.toMatch(/curl -[a-zA-Z]*f/);
+      expect(linea).not.toMatch(/Bearer|\$\(cat|https:\/\/|\/root/);
+    }
+  });
+
+  it("ningún % sin escapar ni entre comillas: el código HTTP se pide con ' ['\\%'{http_code}]\\n'", () => {
+    for (const linea of lineas()) {
+      expect(problemasConPorcentaje(linea), linea).toEqual([]);
+      expect(linea).toContain(` -w ' ['\\%'{http_code}]\\n'; }`);
+    }
+    // La guarda detecta las tres formas que fallan en algún cron.
+    expect(problemasConPorcentaje(`curl -w ' [%{http_code}]\\n'`)).not.toEqual([]);
+    expect(problemasConPorcentaje(`curl -w ' [\\%{http_code}]\\n'`)).not.toEqual([]);
+    expect(problemasConPorcentaje(`curl -w " [\\%{http_code}]\\n"`)).not.toEqual([]);
+    expect(problemasConPorcentaje(`date +%F`)).not.toEqual([]);
+  });
+});

@@ -1,0 +1,40 @@
+# Tareas programadas de SIGeV. Van en el crontab del usuario sigev (nunca en
+# el de root). Se instalan con los bloques de docs/infra/runbook.md, que traen
+# este archivo del último commit, muestran la diferencia y lo instalan con el
+# OK de Mariano. Instalarlo reemplaza TODO el crontab de sigev por este archivo.
+#
+# El servidor se llama a sí mismo por 127.0.0.1:3006: no pasa por Cloudflare
+# (que corta a los 100 s con un 524) ni por Nginx (que desde internet contesta
+# 404 a /api/cron/). El secreto es CRON_SECRET del .env: curl lo manda leyendo
+# la cabecera entera de /srv/sigev/.cron-header (-H @archivo, permisos 600),
+# así no queda escrito en la línea de comandos, donde cualquier usuario del
+# servidor lo vería con ps. Sin -f a propósito: el cuerpo de un 207 o de un 500
+# tiene que quedar en el log. Horas en la zona horaria del servidor.
+#
+# Ojo con el porcentaje: en un crontab, un % sin escapar corta el comando y
+# manda el resto por la entrada estándar (la línea quedaría con una comilla sin
+# cerrar y fallaría siempre). Por eso va \% y, además, FUERA de las comillas
+# (' ['\%'{http_code}]\n'): hay versiones de cron que le sacan la barra y otras
+# que no, y dentro de comillas simples la consola tampoco la saca. Así curl
+# recibe %{http_code} en los dos casos. Una prueba (tests/deploy-files.test.ts)
+# controla que ningún % quede sin escapar ni entre comillas.
+#
+# El backup de las 04:00 no está acá: lo corre root (/etc/sigev/backup.sh),
+# porque vuelca también las bases de CB Infra y de sir.
+
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# Devengo de cuotas: corre todos los días y actúa el día 1.
+30 0 * * * { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/accrual --max-time 900 -w ' ['\%'{http_code}]\n'; } >> /srv/sigev/logs/cron-accrual.log 2>&1
+
+# Conciliación con Mercado Pago, al minuto 17 (esquiva la hora en punto).
+17 3 * * * { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/reconcile --max-time 900 -w ' ['\%'{http_code}]\n'; } >> /srv/sigev/logs/cron-reconcile.log 2>&1
+
+# Resumen diario a la Comisión: sin novedades no envía.
+30 7 * * * { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/digest --max-time 900 -w ' ['\%'{http_code}]\n'; } >> /srv/sigev/logs/cron-digest.log 2>&1
+
+# Mantenimiento de solicitudes de alta.
+5 8 * * * { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/applications --max-time 900 -w ' ['\%'{http_code}]\n'; } >> /srv/sigev/logs/cron-applications.log 2>&1
+
+# Recordatorio de cuota: corre todos los días y actúa el último día del mes.
+0 10 * * * { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/reminder --max-time 900 -w ' ['\%'{http_code}]\n'; } >> /srv/sigev/logs/cron-reminder.log 2>&1
