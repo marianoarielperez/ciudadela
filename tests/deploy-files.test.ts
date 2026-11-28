@@ -1531,6 +1531,7 @@ describe("docs/infra/runbook.md", () => {
       const [volverAtras, volverANormal, ...otros42] = despliegan("4.2");
       const restaurar = bloques(subseccion("4.8")).filter((bloque) => bloque.includes("REEMPLAZA la base sigev"));
       expect([otros41.length, otros42.length, restaurar.length]).toEqual([0, 0, 1]);
+      expect(bloques(mudanza()).filter((bloque) => bloque.includes("deploy/scripts/deploy.sh >"))).toEqual([desplegar]);
       expect(volverAtras).toContain("  COMMIT=PEGAR_COMMIT\n");
       expect(volverANormal).toContain(" checkout main\n");
 
@@ -1598,7 +1599,7 @@ describe("docs/infra/runbook.md", () => {
     expect(correr([...otros.slice(1), ["sigev", "stopped"]])).toBe(1);
     expect(correr([...otros, ["sigev", "stopped"], ["otro", "online"]])).toBe(1);
     expect(correr([["sir", "stopped"], ...otros.slice(1), ["sigev", "stopped"]])).toBe(1);
-    expect(c2).toContain('  case "$R" in\n    0) pm2 delete sigev ;;\n    3) echo "sigev ya no estaba en el PM2 de root: solo falta guardar la lista" ;;\n    *) exit 1 ;;\n  esac\n  pm2 save\n');
+    expect(c2).toContain('  R=0; pm2 jlist | node -e "$GUARDA" || R=$?\n  case "$R" in\n    0) pm2 delete sigev ;;\n    3) echo "sigev ya no estaba en el PM2 de root: solo falta guardar la lista" ;;\n    *) exit 1 ;;\n  esac\n  pm2 save\n');
 
     const e3 = bloques(mudanza()).find((b) => b.includes('crontab - < "$R"'))!;
     const guardaE3 = e3.indexOf("diff -q <(crontab -l) /root/crontab-root.antes-mudanza-sigev >/dev/null || {");
@@ -1612,6 +1613,9 @@ describe("docs/infra/runbook.md", () => {
       expect(i).toBeGreaterThan(0);
       expect(i).toBeLessThan(b.indexOf("systemctl reload nginx"));
     }
+    const sinCambios = bloques(runbook()).filter((b) => b.includes("systemctl reload nginx") && b.includes('[ -z "$P" ] ||'));
+    expect(sinCambios).toHaveLength(2);
+    for (const b of sinCambios) expect(b.indexOf('[ -z "$P" ] ||')).toBeLessThan(b.search(/\n\s*(rm|install) /));
   });
 });
 

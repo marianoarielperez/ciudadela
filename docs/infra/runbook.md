@@ -777,7 +777,7 @@ Corre el backup previo y el script de despliegue nuevo sobre el mismo commit. Pr
 
 El despliegue corre con `nohup` y su salida va a un log en `/root`, como hace drmartin (bitácora del 17/11 al 19/11/2026): si se corta la luz o la sesión SSH, el despliegue sigue igual hasta el final, en vez de cortarse a la mitad, que es justo cuando el sitio queda roto. `< /dev/null` hace que no lea nada de la sesión. El log no tiene secretos: el script nunca muestra el `.env`.
 
-El bloque es el de desplegar de 4.1 del runbook, tal cual, y frena solo: antes de cambiar nada, y antes del backup previo (que va adentro del bloque: no se corre aparte), termina en `FRENAR` si es día 1, si está a menos de 30 minutos de una tarea programada, si `/srv/sigev/app` no está en `main` (lo está desde el clon de A2) o si ya hay un despliegue en curso.
+El bloque es el de desplegar de 4.1 del runbook, tal cual, y frena solo: antes de cambiar nada, y antes del backup previo (que va adentro del bloque: no se corre aparte), termina en `FRENAR` si es día 1, si está a menos de 30 minutos de una tarea programada, si `/srv/sigev/app` no está en `main` (lo está desde el clon de A2) o si ya hay un despliegue en curso. La guarda del despliegue en curso ve también uno de drmartin, que usa la misma ruta relativa: si frena y no hay uno de SIGeV, `pgrep -af '[d]eploy/scripts/deploy.sh'` dice de quién es; se espera a que termine y se vuelve a correr.
 
 ```bash
 # En el servidor, como root (el despliegue corre como sigev).
@@ -807,7 +807,7 @@ tail -n +1 -f "$(ls -t /root/sigev-deploy-*.log | head -n 1)"
 
 Terminó cuando el log tiene una línea que empieza con `Listo:` (salió bien) o un error después del último `==>` (salió mal), y `pgrep -f '[d]eploy/scripts/deploy.sh'` ya no devuelve nada. Los corchetes son para que `pgrep` no se encuentre a sí mismo cuando el comando llega dentro de otro.
 
-Riesgo: medio. Si el script falla en `==> Dependencias` o después, `npm ci` ya reemplazó las dependencias y la compilación borra y rehace `.next` con la app corriendo: el sitio puede quedar roto hasta que un despliegue termine bien. Comprobación: termina en una línea que empieza con `Listo:`; la foto de después es idéntica a la de antes. Vuelta atrás: leer el error desde el último `==>`. Si la causa es obvia, corregir y volver a correr. Si no, volver al SIGeV viejo con la vuelta atrás de la fase C y después investigar.
+Riesgo: medio. Si el script falla en `==> Dependencias` o después, `npm ci` ya reemplazó las dependencias y la compilación borra y rehace `.next` con la app corriendo: el sitio puede quedar roto hasta que un despliegue termine bien. Comprobación: termina en una línea que empieza con `Listo:`; la foto de después es idéntica a la de antes. Vuelta atrás: leer el error desde el último `==>`. Si la causa es obvia, corregir y volver a correr. Si no, volver al SIGeV viejo con la vuelta atrás de la fase C y después investigar. Si el bloque ya no deja volver a correr porque frena por el horario, no se saltea la guarda: se vuelve al SIGeV viejo con la vuelta atrás de la fase C, que no mira la hora. Por eso D se lanza con margen dentro de su ventana, no en sus últimos minutos.
 
 Con esto verificado entra en vigencia "Despliegue sin esperar a Mariano" (`docs/proceso-de-trabajo.md`), y se puede volver a publicar y a cambiar configuración en el panel.
 
@@ -1346,7 +1346,7 @@ Después, la foto de antes (sección 2) y el despliegue. Antes de cambiar nada, 
 )
 ```
 
-El bloque tiene que mostrar la línea `[backup-predeploy] OK` con la ruta del archivo que dejó. Si en cambio dice que ya existe un backup de este mismo minuto, no se desplegó nada: se espera un minuto y se vuelve a correr (el backup previo nunca pisa uno anterior). Para seguir el despliegue (Ctrl+C deja de mirar; el despliegue sigue):
+El bloque tiene que mostrar la línea `[backup-predeploy] OK` con la ruta del archivo que dejó. Si en cambio dice que ya existe un backup de este mismo minuto, no se desplegó nada: se espera un minuto y se vuelve a correr (el backup previo nunca pisa uno anterior). La guarda del despliegue en curso ve también uno de drmartin, que usa la misma ruta relativa: si frena y no hay uno de SIGeV, `pgrep -af '[d]eploy/scripts/deploy.sh'` dice de quién es; se espera a que termine y se vuelve a correr. Para seguir el despliegue (Ctrl+C deja de mirar; el despliegue sigue):
 
 ```bash
 # En el servidor, como root.
