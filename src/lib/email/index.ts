@@ -7,11 +7,31 @@
 // el rastro del hueco, que hasta ahora moría repartido en diez `console.error`
 // dentro de un log de PM2 que rota a los 7 días. Las pantallas que listan
 // notificaciones tienen que distinguir las dos cosas.
+//
+// Desde el 28/11/2026 hay un tercer desenlace, que no es ni envío ni intento: el
+// correo PAUSADO (spec 2026-11-28 §5.3). Ver el comentario de `send`.
 import type { NotificationType, PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { emailPausedError, type PausableEmailKind } from "./kinds";
+import { emailPauses } from "./pauses";
 import { ALLOWLIST_BLOCK_CODE, getTransport, type MailMessage, type MailTransport } from "./transport";
 
-type MailerDeps = { transport: MailTransport; db: Pick<PrismaClient, "notification"> };
+/** Lo que el mailer necesita saber de la pausa, y nada más: el lector real es
+ *  `makeEmailPauses` (`./pauses`), y los tests le pasan uno de mentira.
+ *  Obligatorio y no opcional: un mailer armado sin él dejaría salir los cuatro
+ *  pausables sin que nadie se entere. */
+type EmailPauseReader = { isPaused(kind: PausableEmailKind): Promise<boolean> };
+
+type MailerDeps = {
+  transport: MailTransport;
+  db: Pick<PrismaClient, "notification">;
+  pauses: EmailPauseReader;
+};
+
+/** El mensaje que reciben las tres puertas del mailer. `pauseKind` lo pone la
+ *  plantilla (sólo las cuatro pausables): los llamadores pasan su resultado tal
+ *  cual y la marca viaja sola. */
+type OutgoingMessage = Omit<MailMessage, "to"> & { pauseKind?: PausableEmailKind };
 
 /** Solo el CÓDIGO del fallo: el error de nodemailer trae `envelope`, `rejected`
  *  y el `response` del SMTP —o sea la dirección del vecino en claro— y la
@@ -41,11 +61,35 @@ export function makeMailer(deps: MailerDeps) {
     applicationId: number | null;
     to: string;
     type: NotificationType;
-    message: Omit<MailMessage, "to">;
+    message: OutgoingMessage;
     summary: string;
     period?: string | null;
     reportId?: number | null;
   }): Promise<{ messageId: string | null }> {
+    // `pauseKind` es del mailer, no del correo: el transporte de Brevo esparce
+    // el mensaje entero en nodemailer, y ahí no tiene nada que hacer.
+    const { pauseKind, ...content } = input.message;
+    // La PAUSA va antes que todo, y es el mismo patrón que `EMAIL_ALLOWLIST`
+    // (`transport.ts`) con su hueco cerrado: tira un error con código propio y
+    // no escribe NINGUNA fila. Ni `sent` —acreditaría como fehaciente (Art. 5°
+    // quater) un correo que no salió— ni `failed`: una pausa es una decisión del
+    // superadmin, no una rotura, y una fila `failed` pinta de rojo /admin/salud
+    // y dispara el resumen diario.
+    //
+    // Tira en vez de devolver "pausado" porque ningún llamador lee lo que
+    // devuelve el mailer: todos esperan que no tire y después cuentan `sent++`
+    // o sellan. Uno que nadie actualizó trata la pausa como un fallo de envío y
+    // no sella nada; nunca la registra como enviada (spec §4: devolver
+    // "pausado" era el enfoque B, descartado por eso).
+    //
+    // Si la lectura falla, el error sube tal cual y el correo NO sale: si no se
+    // puede saber, un pausable no se manda. Por eso sólo lee quien trae la
+    // marca: los siempre activos no dependen de que la configuración responda.
+    // No se loguea nada: el llamador sabe qué hacer con `isEmailPaused(e)`, y
+    // la dirección no aparece en ningún lado (Ley 25.326).
+    if (pauseKind !== undefined && (await deps.pauses.isPaused(pauseKind))) {
+      throw emailPausedError(pauseKind);
+    }
     const row = {
       memberId: input.memberId,
       applicationId: input.applicationId,
@@ -57,7 +101,7 @@ export function makeMailer(deps: MailerDeps) {
     };
     let messageId: string | null;
     try {
-      ({ messageId } = await deps.transport.send({ to: input.to, ...input.message }));
+      ({ messageId } = await deps.transport.send({ to: input.to, ...content }));
     } catch (e) {
       // Hasta la 4C, "envío fallido" era "no hay fila": la escritura estaba
       // DESPUÉS del envío para no acreditar como fehaciente (Art. 5° quater) un
@@ -92,7 +136,7 @@ export function makeMailer(deps: MailerDeps) {
       memberId: number | null;
       to: string;
       type: NotificationType;
-      message: Omit<MailMessage, "to">;
+      message: OutgoingMessage;
       summary: string;
       /** "YYYY-MM" cuando el aviso se refiere a un período (la dedupe del
        *  recordatorio de vencimiento la consulta contra esta columna). */
@@ -106,7 +150,7 @@ export function makeMailer(deps: MailerDeps) {
       applicationId: number;
       to: string;
       type: NotificationType;
-      message: Omit<MailMessage, "to">;
+      message: OutgoingMessage;
       summary: string;
       period?: string | null;
     }) {
@@ -120,7 +164,7 @@ export function makeMailer(deps: MailerDeps) {
       reportId: number;
       to: string;
       type: NotificationType;
-      message: Omit<MailMessage, "to">;
+      message: OutgoingMessage;
       summary: string;
     }) {
       return send({ ...input, memberId: null, applicationId: null });
@@ -128,4 +172,4 @@ export function makeMailer(deps: MailerDeps) {
   };
 }
 
-export const mailer = makeMailer({ transport: getTransport(), db: prisma });
+export const mailer = makeMailer({ transport: getTransport(), db: prisma, pauses: emailPauses });

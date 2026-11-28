@@ -12,9 +12,11 @@ import {
   receiptEmail,
   reregistrationCallEmail, reregistrationSecondEmail, verificationEmail,
 } from "@/lib/email/templates";
+import { EMAIL_PAUSED_CODE, emailPauseKey } from "@/lib/email/kinds";
+import { makeEmailPauses } from "@/lib/email/pauses";
 import { PAYMENT_LINK_TTL_HOURS } from "@/lib/mp/references";
 import { rejectionReason } from "@/lib/mp/rejection-reasons";
-import { getTransport, makeAllowlistTransport, type MailMessage } from "@/lib/email/transport";
+import { getTransport, makeAllowlistTransport, type MailMessage, type MailTransport } from "@/lib/email/transport";
 
 describe("templates", () => {
   // 26/08/2026 15:40 hora argentina (UTC-3). Los tests corren con TZ=UTC, así
@@ -663,6 +665,7 @@ describe("makeMailer", () => {
     const mailer = makeMailer({
       transport: { send: async (msg) => { sent.push(msg); return { messageId: "mid-1" }; } },
       db: { notification: { create: async ({ data }: { data: unknown }) => { created.push(data); return data; } } } as never,
+      pauses: { isPaused: async () => false },
     });
     await mailer.sendToMember({
       memberId: 5, to: "a@b.com", type: "email_verification",
@@ -688,6 +691,7 @@ describe("makeMailer", () => {
           create: async ({ data }: { data: { status: string } }) => { created.push(data); return data; },
         },
       } as never,
+      pauses: { isPaused: async () => false },
     });
     await expect(
       mailer.sendToMember({
@@ -705,7 +709,9 @@ describe("makeMailer: el fallo deja rastro", () => {
 
   function mailerWith(sendImpl: () => Promise<{ messageId: string | null }>) {
     const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
-    const mailer = makeMailer({ transport: { send: sendImpl }, db: { notification: { create } } as never });
+    const mailer = makeMailer({
+      transport: { send: sendImpl }, db: { notification: { create } } as never, pauses: { isPaused: async () => false },
+    });
     return { mailer, create };
   }
 
@@ -747,6 +753,7 @@ describe("makeMailer: el fallo deja rastro", () => {
     const mailer = makeMailer({
       transport: { send: async () => { throw Object.assign(new Error("smtp"), { code: "EAUTH" }); } },
       db: { notification: { create } } as never,
+      pauses: { isPaused: async () => false },
     });
     await expect(mailer.sendToMember({ memberId: 1, to: "a@b.com", type: "generic", message, summary: "s" }))
       .rejects.toThrow(/smtp/);
@@ -767,6 +774,7 @@ describe("makeMailer: el fallo deja rastro", () => {
     const mailer = makeMailer({
       transport: makeAllowlistTransport({ send: inner }, new Set(["permitido@b.com"])),
       db: { notification: { create } } as never,
+      pauses: { isPaused: async () => false },
     });
 
     await expect(
@@ -791,6 +799,175 @@ describe("makeMailer: el fallo deja rastro", () => {
       .rejects.toThrow();
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({ applicationId: 9, memberId: null, status: "failed", error: "EENVELOPE" }),
+    });
+  });
+});
+
+// Spec 2026-11-28 §5.3. La pausa es una decisión del superadmin, no un fallo:
+// no puede tocar el transporte, ni dejar una fila `failed` —que pinta de rojo
+// /admin/salud y dispara el resumen diario— ni una `sent`, que acreditaría
+// como fehaciente un correo que nunca salió.
+describe("makeMailer: pausa por tipo", () => {
+  const paused = { isPaused: vi.fn(async () => true) };
+  const active = { isPaused: vi.fn(async () => false) };
+  const msg = { subject: "s", text: "t", html: "<p>t</p>" };
+
+  afterEach(() => {
+    paused.isPaused.mockClear();
+    active.isPaused.mockClear();
+    vi.restoreAllMocks();
+  });
+
+  it("pausado: no toca el transporte, no escribe ninguna fila y lanza EMAIL_PAUSED", async () => {
+    const send = vi.fn(async () => ({ messageId: "m" }));
+    const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
+    // Una pausa no es un error de nadie: no se loguea (y nunca con la dirección).
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses: paused });
+
+    const thrown = await m
+      .sendToMember({
+        memberId: 1, to: "a@b.c", type: "fee_reminder",
+        message: { ...msg, pauseKind: "fee_reminder" }, summary: "x",
+      })
+      .then(() => null, (e: unknown) => e);
+
+    expect(thrown).toMatchObject({ code: "EMAIL_PAUSED", kind: "fee_reminder" });
+    expect((thrown as Error).message).not.toContain("@");
+    expect(paused.isPaused).toHaveBeenCalledWith("fee_reminder");
+    expect(send).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(err).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("activo: manda, y pauseKind no llega al transporte", async () => {
+    const send = vi.fn<MailTransport["send"]>(async () => ({ messageId: "m" }));
+    const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
+    const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses: active });
+
+    await m.sendToMember({
+      memberId: 1, to: "a@b.c", type: "fee_reminder",
+      message: { ...msg, pauseKind: "fee_reminder" }, summary: "x", period: "2026-11",
+    });
+
+    expect(active.isPaused).toHaveBeenCalledWith("fee_reminder");
+    expect(send).toHaveBeenCalledTimes(1);
+    // El transporte de Brevo esparce el mensaje entero en nodemailer: un campo
+    // propio del mailer no tiene nada que hacer ahí.
+    expect(send.mock.calls[0][0]).not.toHaveProperty("pauseKind");
+    expect(send.mock.calls[0][0]).toEqual({ to: "a@b.c", ...msg });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ memberId: 1, type: "fee_reminder", status: "sent", brevoMessageId: "m", period: "2026-11" }),
+    });
+  });
+
+  it("un mensaje sin pauseKind no consulta la pausa", async () => {
+    // Los 22 siempre activos no leen la configuración: si la lectura se cayera,
+    // un recibo o un enlace de acceso no pueden caerse con ella.
+    const pauses = { isPaused: vi.fn(async () => { throw new Error("no debería leerse"); }) };
+    const send = vi.fn(async () => ({ messageId: "m" }));
+    const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
+    const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses });
+
+    await m.sendToMember({ memberId: 1, to: "a@b.c", type: "receipt", message: msg, summary: "recibo" });
+
+    expect(pauses.isPaused).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: "sent" }) });
+  });
+
+  it("si la lectura de la pausa falla, el correo pausable no sale y no queda fila", async () => {
+    const pauses = { isPaused: vi.fn(async () => { throw new Error("db"); }) };
+    const send = vi.fn(async () => ({ messageId: "m" }));
+    const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
+    const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses });
+
+    await expect(
+      m.sendToMember({
+        memberId: 1, to: "a@b.c", type: "board_digest",
+        message: { ...msg, pauseKind: "board_digest" }, summary: "x",
+      }),
+    ).rejects.toThrow("db");
+    expect(send).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("la guarda cubre las tres puertas del mailer: socio, solicitud y reporte", async () => {
+    const send = vi.fn(async () => ({ messageId: "m" }));
+    const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
+    const m = makeMailer({ transport: { send }, db: { notification: { create } } as never, pauses: paused });
+
+    await expect(
+      m.sendToApplication({
+        applicationId: 9, to: "a@b.c", type: "fee_reminder",
+        message: { ...msg, pauseKind: "application_payment_reminder" }, summary: "x",
+      }),
+    ).rejects.toMatchObject({ code: EMAIL_PAUSED_CODE, kind: "application_payment_reminder" });
+    await expect(
+      m.sendToReport({
+        reportId: 3, to: "a@b.c", type: "report_board_alert",
+        message: { ...msg, pauseKind: "report_board_alert" }, summary: "x",
+      }),
+    ).rejects.toMatchObject({ code: EMAIL_PAUSED_CODE, kind: "report_board_alert" });
+    expect(send).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  // COSTURA: las pruebas de arriba le pasan al mailer un `pauseKind` escrito a
+  // mano y un lector de mentira. Ésta arma la cadena real —la plantilla marca su
+  // mensaje, el mailer lee la marca, `makeEmailPauses` pregunta por la clave y
+  // `resolvePause` aplica el valor de fábrica— sobre un `configuration` falso
+  // que HONRA el `where` (mismo criterio que `tests/email-pauses.test.ts`): si
+  // devolviera siempre la misma fila, probaría que algo corre, no que se
+  // pregunte por la clave de ESE correo.
+  it("costura: con el lector real, sin filas el recordatorio no sale y el resumen sí; con la fila en false, sale", async () => {
+    const rows: Record<string, unknown> = {};
+    const findUnique = vi.fn(async ({ where }: { where: { key: string } }) =>
+      Object.hasOwn(rows, where.key) ? { key: where.key, value: rows[where.key] } : null,
+    );
+    const send = vi.fn<MailTransport["send"]>(async () => ({ messageId: "m" }));
+    const create = vi.fn(async (args: { data: Record<string, unknown> }) => args.data);
+    const m = makeMailer({
+      transport: { send },
+      db: { notification: { create } } as never,
+      pauses: makeEmailPauses({ configuration: { findUnique } } as never),
+    });
+    const reminder = () => m.sendToMember({
+      memberId: 4, to: "a@b.c", type: "fee_reminder", summary: "recordatorio", period: "2026-11",
+      message: feeReminderEmail({ name: "Ana", period: "2026-11", amount: 6000, arrears: 0, debt: 0 }),
+    });
+
+    // Sin filas: el recordatorio nace pausado.
+    await expect(reminder()).rejects.toMatchObject({ code: EMAIL_PAUSED_CODE, kind: "fee_reminder" });
+    expect(findUnique).toHaveBeenCalledWith({ where: { key: emailPauseKey("fee_reminder") } });
+    expect(send).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+
+    // Sin filas: el resumen nace activo.
+    await m.sendToMember({
+      memberId: null, to: "comision@b.c", type: "board_digest", summary: "resumen",
+      message: boardDigestEmail({
+        label: "27/11/2026", payments: [], paymentsCount: 0, paymentsTotal: 0, applications: 1,
+        inboxNew: 0, notificationsFailed: 0, cronFailures: [], webhookErrors: 0,
+        reportsReceived: 0, reportsClaims: 0, reportsInitiatives: 0, reportsPending: 0,
+      }),
+    });
+    expect(findUnique).toHaveBeenLastCalledWith({ where: { key: emailPauseKey("board_digest") } });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ type: "board_digest", status: "sent" }) });
+
+    // Reanudado (la fila en false): el recordatorio sale y se acredita.
+    rows[emailPauseKey("fee_reminder")] = false;
+    await reminder();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).not.toHaveProperty("pauseKind");
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ type: "fee_reminder", status: "sent", period: "2026-11" }),
     });
   });
 });

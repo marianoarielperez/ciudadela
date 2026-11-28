@@ -9,8 +9,14 @@ import type { MemberEmailTokenPurpose } from "@/lib/tokens";
 // y este correo tienen que llamar "Débito automático" a lo mismo.
 import { PAYMENT_TYPE_LABELS } from "@/lib/treasury/labels";
 import { periodLabel } from "@/lib/treasury/periods";
+// Módulo puro, igual que los dos de arriba.
+import type { PausableEmailKind } from "@/lib/email/kinds";
 
-type Rendered = { subject: string; text: string; html: string };
+/** `pauseKind` lo traen SÓLO las cuatro plantillas pausables (spec 2026-11-28
+ *  §4): la clave de la pausa sale de la plantilla y no del llamador ni del tipo
+ *  de la base, así que quien mande uno de esos correos desde cualquier lugar
+ *  queda cubierto sin declarar nada. El mailer la lee y no la pasa al transporte. */
+type Rendered = { subject: string; text: string; html: string; pauseKind?: PausableEmailKind };
 
 const ORG = "Asociación Vecinal del Barrio Ciudadela";
 const CITY = "Comodoro Rivadavia";
@@ -326,6 +332,7 @@ Si no completás el pago, la solicitud vence a los 7 días de iniciada y vas a t
     html: layout("Tu solicitud está esperando el pago", `<p>Tu solicitud de asociación a la ${esc(ORG)} quedó pendiente de autorizar el débito automático en Mercado Pago.</p>
 ${button(opts.url, "Retomar y completar el pago")}
 <p>Si no completás el pago, la solicitud <strong>vence a los 7 días</strong> de iniciada y vas a tener que empezar de nuevo.</p>`),
+    pauseKind: "application_payment_reminder",
   };
 }
 
@@ -389,6 +396,7 @@ ${leadHtml}
 ${arrearsHtml}
 <p>Podés pagarla en la sede, por débito automático o pidiéndonos un link de pago por Mercado Pago: respondé este mensaje y te lo mandamos.</p>
 <p>Si ya pagaste, ignorá este correo.</p>`),
+    pauseKind: "fee_reminder",
   };
 }
 
@@ -452,6 +460,7 @@ ${lines.join("\n")}
 El detalle completo está en el panel: Salud, Tesorería y Solicitudes.${SIGNATURE}`,
     html: layout(`Novedades del ${d.label}`, `<ul>${html.join("\n")}</ul>
 <p>El detalle completo está en el panel: Salud, Tesorería y Solicitudes.</p>`),
+    pauseKind: "board_digest",
   };
 }
 
@@ -1121,5 +1130,6 @@ ${reserved ? `<p><em>${esc(reserved)}</em></p>` : ""}
 <p><strong>Descripción:</strong></p>
 <p style="white-space:pre-line">${esc(opts.description)}</p>
 ${button(opts.panelUrl, "Ver en el panel")}`),
+    pauseKind: "report_board_alert",
   };
 }

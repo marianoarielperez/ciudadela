@@ -62,6 +62,42 @@ describe("el catálogo de correos", () => {
     expect(cataloged).toEqual(exported);
   });
 
+  // La clave de la pausa sale de la PLANTILLA (spec §4): quien mande uno de
+  // estos correos desde cualquier lugar queda cubierto sin declarar nada. Y
+  // ningún otro la trae: el link de pago se registra como `fee_reminder` en la
+  // base igual que el recordatorio, y pausar el recordatorio no puede frenar el
+  // botón que aprieta un operador.
+  it("sólo las cuatro plantillas pausables marcan pauseKind", () => {
+    const at = new Date("2026-11-27T15:00:00.000Z");
+    expect(
+      templates.feeReminderEmail({ name: "Ana", period: "2026-11", amount: 6000, arrears: 0, debt: 0 }).pauseKind,
+    ).toBe("fee_reminder");
+    expect(templates.paymentReminderEmail({ url: "https://x/asociate/retomar/t" }).pauseKind)
+      .toBe("application_payment_reminder");
+    expect(
+      templates.boardDigestEmail({
+        label: "27/11/2026", payments: [], paymentsCount: 0, paymentsTotal: 0, applications: 1,
+        inboxNew: 0, notificationsFailed: 0, cronFailures: [], webhookErrors: 0,
+        reportsReceived: 0, reportsClaims: 0, reportsInitiatives: 0, reportsPending: 0,
+      }).pauseKind,
+    ).toBe("board_digest");
+    expect(
+      templates.reportBoardAlertEmail({
+        number: 1, kind: "claim", categoryLabel: "Alumbrado", subtypeLabel: null, street: null,
+        description: "x", panelUrl: "https://x/admin",
+        reporter: { name: null, dni: null, phone: null, email: null, anonymous: false },
+      }).pauseKind,
+    ).toBe("report_board_alert");
+
+    for (const m of [
+      templates.receiptEmail({ name: "Ana", number: "2026-00001", concept: "Cuota social", amount: 6000 }),
+      templates.verificationEmail({ url: "https://x/verificar/t" }),
+      templates.paymentLinkEmail({ name: "Ana", count: 1, amount: 6000, url: "https://mpago.la/x", expiresAt: at }),
+    ]) {
+      expect(m).not.toHaveProperty("pauseKind");
+    }
+  });
+
   it("cada correo de cron tiene su hora; la alerta de reportes, ninguna", () => {
     for (const e of PAUSABLE_EMAILS) {
       if (e.kind === "report_board_alert") {

@@ -93,7 +93,7 @@ describe("mailer.sendToApplication", () => {
         return {};
       }),
     };
-    const mailer = makeMailer({ transport, db: { notification } as never });
+    const mailer = makeMailer({ transport, db: { notification } as never, pauses: { isPaused: async () => false } });
     await mailer.sendToApplication({
       applicationId: 55, to: "a@b.com", type: "application_result",
       message: { subject: "s", text: "t", html: "h" }, summary: "resumen",
@@ -110,7 +110,7 @@ describe("mailer.sendToApplication", () => {
   it("si el SMTP falla no acredita nada: la fila es `failed`, nunca `sent`", async () => {
     const transport = { send: vi.fn().mockRejectedValue(Object.assign(new Error("smtp"), { code: "ESOCKET" })) };
     const notification = { create: vi.fn(async () => ({})) };
-    const mailer = makeMailer({ transport, db: { notification } as never });
+    const mailer = makeMailer({ transport, db: { notification } as never, pauses: { isPaused: async () => false } });
     await expect(
       mailer.sendToApplication({
         applicationId: 55, to: "a@b.com", type: "application_result",
