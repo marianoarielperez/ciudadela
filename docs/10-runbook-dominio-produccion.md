@@ -1,9 +1,15 @@
 # 10 — Runbook: poner el sitio en `vecinalciudadela.ar`
 
-Procedimiento para publicar SIGeV en el dominio productivo. Los comandos del VPS
-los ejecuta Mariano a mano (SSH puerto **2222**, root, IP **167.86.71.102**); la
-app vive en **`/root/dev/ciudadela`** y corre en el puerto **3006** bajo PM2 con
-el nombre `sigev`.
+Cómo se publicó SIGeV en el dominio productivo, y lo propio de cada despliegue
+que vino después. Es historia y explicación: **los comandos para operar el
+servidor están en `docs/infra/runbook.md`**, y se copian de ahí.
+
+Desde la mudanza al usuario `sigev` (`docs/infra/runbook.md`, sección 3) la app ya
+no corre como root: corre como el usuario `sigev`, vive en **`/srv/sigev/app`** y
+la mantiene su propio PM2 (servicio `pm2-sigev`), solo en **`127.0.0.1:3006`**. Al
+servidor se entra con `ssh vps-ciudadela` (root, puerto **2222**, IP
+**167.86.71.102**). Donde este documento cuenta un paso hecho como root en la
+carpeta vieja (`/root/dev/ciudadela`), cuenta cómo se hizo en su momento.
 
 > **Antes de empezar, decidir si corresponde.** `docs/07-plan-de-etapas.md` ata el
 > lanzamiento público a la oficialización de la IGJ. Todo lo de este runbook se
@@ -119,94 +125,30 @@ chmod 600 /etc/ssl/cloudflare/vecinalciudadela.ar.key
 
 ## 2. Nginx en el VPS
 
-Crear `/etc/nginx/sites-available/vecinalciudadela.ar`. Es el mismo patrón del
-server block de staging, **con dos diferencias deliberadas**: el certificado
-propio del dominio y **sin** la cabecera `X-Robots-Tag` (en producción el sitio
-tiene que indexarse; el `robots.txt` que emite la app ya bloquea `/admin`, `/mi`
-y `/api`).
+El archivo es `/etc/nginx/sites-available/vecinalciudadela.ar`, y su copia vive en
+el repo: **`deploy/nginx/vecinalciudadela.ar.conf`**. Es el mismo patrón del server
+block de staging, con el certificado propio del dominio. Tres cosas que conviene
+saber antes de leerlo:
 
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
-    server_name vecinalciudadela.ar www.vecinalciudadela.ar;
-    return 301 https://vecinalciudadela.ar$request_uri;
-}
+- **Manda la cabecera `X-Robots-Tag: noindex, nofollow`**, y es temporal: se quita
+  el día del lanzamiento (`docs/07`). El `robots.txt` que emite la app ya bloquea
+  `/admin`, `/mi` y `/api`.
+- **El bloque `set_real_ip_from` es obligatorio** con el proxy naranja y va dentro
+  del `server`, no es global: sin él `$remote_addr` es el borde de Cloudflare,
+  todos los visitantes comparten IP y el limitador del ingreso no distingue a
+  nadie.
+- **`location /api/cron/` devuelve 404**: las tareas programadas llaman a la app
+  desde el mismo servidor, por `127.0.0.1:3006`, y desde internet esa ruta no
+  existe.
 
-# www -> raíz, para no tener el sitio duplicado en dos direcciones.
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name www.vecinalciudadela.ar;
-
-    ssl_certificate     /etc/ssl/cloudflare/vecinalciudadela.ar.pem;
-    ssl_certificate_key /etc/ssl/cloudflare/vecinalciudadela.ar.key;
-
-    return 301 https://vecinalciudadela.ar$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name vecinalciudadela.ar;
-
-    ssl_certificate     /etc/ssl/cloudflare/vecinalciudadela.ar.pem;
-    ssl_certificate_key /etc/ssl/cloudflare/vecinalciudadela.ar.key;
-
-    client_max_body_size 15M;   # portadas de noticias, DNIs y anexos
-
-    # Cloudflare real IP (https://www.cloudflare.com/ips/).
-    # OBLIGATORIO con el proxy naranja: sin esto `$remote_addr` es el edge de
-    # Cloudflare y TODOS los visitantes comparten IP, así que el rate limiter
-    # del login no distingue a nadie — cinco intentos fallidos de cualquiera
-    # dejan afuera al barrio entero. Va DENTRO del server block, no es global:
-    # hay que repetirlo acá aunque staging ya lo tenga.
-    set_real_ip_from 173.245.48.0/20;
-    set_real_ip_from 103.21.244.0/22;
-    set_real_ip_from 103.22.200.0/22;
-    set_real_ip_from 103.31.4.0/22;
-    set_real_ip_from 141.101.64.0/18;
-    set_real_ip_from 108.162.192.0/18;
-    set_real_ip_from 190.93.240.0/20;
-    set_real_ip_from 188.114.96.0/20;
-    set_real_ip_from 197.234.240.0/22;
-    set_real_ip_from 198.41.128.0/17;
-    set_real_ip_from 162.158.0.0/15;
-    set_real_ip_from 104.16.0.0/13;
-    set_real_ip_from 104.24.0.0/14;
-    set_real_ip_from 172.64.0.0/13;
-    set_real_ip_from 131.0.72.0/22;
-    set_real_ip_from 2400:cb00::/32;
-    set_real_ip_from 2606:4700::/32;
-    set_real_ip_from 2803:f800::/32;
-    set_real_ip_from 2405:b500::/32;
-    set_real_ip_from 2405:8100::/32;
-    set_real_ip_from 2a06:98c0::/29;
-    set_real_ip_from 2c0f:f248::/32;
-    real_ip_header CF-Connecting-IP;
-
-    location / {
-        proxy_pass http://127.0.0.1:3006;
-        proxy_http_version 1.1;
-        # Se descarta la cabecera que mande el cliente: solo vale la que resolvió
-        # el módulo realip a partir de las redes de Cloudflare de arriba.
-        proxy_set_header CF-Connecting-IP "";
-        proxy_set_header Host              $host;
-        proxy_set_header X-Real-IP         $remote_addr;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header X-Forwarded-Host  $host;
-        proxy_set_header Upgrade    $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_read_timeout 300s;
-    }
-}
-```
+Cómo se cambia ese archivo (copia, diferencias, `nginx -t`, recarga y vuelta
+atrás): `docs/infra/runbook.md`, 4.9.
 
 `X-Forwarded-Proto https` es **obligatorio**: sin él Auth.js detrás del proxy
 cree que la petición es HTTP y rompe el circuito de sesión.
 
-Activar:
+Así se activó el 20/08/2026 (hoy un cambio de Nginx se hace con
+`docs/infra/runbook.md`, 4.9):
 
 ```bash
 ln -s /etc/nginx/sites-available/vecinalciudadela.ar /etc/nginx/sites-enabled/
@@ -217,7 +159,8 @@ nginx -t && systemctl reload nginx   # reload, NUNCA restart
 
 ## 3. Variables de entorno
 
-Editar `/root/dev/ciudadela/.env`:
+El `.env` del servidor es `/srv/sigev/app/.env` (`600`, del usuario `sigev`) y lo
+edita Mariano: `docs/infra/runbook.md`, 4.6. Lo que tiene que decir:
 
 ```bash
 AUTH_URL=https://vecinalciudadela.ar
@@ -264,13 +207,11 @@ específico de cada fase.
 
 ### 4.0 Antes del PRIMER `deploy.sh` sobre una base con socios reales
 
-`deploy.sh` corre `npx prisma db seed` en cada despliegue. Antes de que eso pase
-por primera vez sobre la base con los socios reales, verificá a mano que el `.env`
-del VPS no pida las cuentas de prueba:
-
-```bash
-grep -n 'SEED_TEST_USERS\|SEED_ALLOW_TEST_USERS' /root/dev/ciudadela/.env
-```
+`deploy/scripts/deploy.sh` corre `npx prisma db seed` en cada despliegue. Antes de
+que eso pasara por primera vez sobre la base con los socios reales se verificó a
+mano que el `.env` del servidor no pidiera las cuentas de prueba. La comprobación
+sigue valiendo y hoy está en `docs/infra/runbook.md`, 4.6: el `grep` de
+`SEED_TEST_USERS` y `SEED_ALLOW_TEST_USERS`, corrido como `sigev`.
 
 **Lo que tiene que devolver**: nada, o a lo sumo `SEED_TEST_USERS="false"`.
 `SEED_ALLOW_TEST_USERS` no debe aparecer.
@@ -279,98 +220,50 @@ Por qué importa: `admin.prueba@sigev.local` es una cuenta **con rol admin y
 contraseña conocida**. Sembrarla en producción es un backdoor de administrador
 sobre el padrón real. Hoy el código ya falla cerrado —las cuentas de prueba exigen
 el opt-in explícito `SEED_ALLOW_TEST_USERS="true"` (`prisma/seed-guard.ts`) y
-`deploy.sh` corre el seed con `NODE_ENV=production`, que las prohíbe aunque el
+`deploy/scripts/deploy.sh` corre el seed con `NODE_ENV=production`, que las prohíbe aunque el
 opt-in estuviera—, así que el `grep` es la tercera capa, no la única. Se hace igual:
 diez segundos contra el peor resultado posible.
 
 ### 4.1 Despliegue normal (cambios de código + migraciones)
 
-Es lo que se hace **siempre**. Es repetible y no destruye nada.
+Es lo que se hace **siempre**. Es repetible y no destruye nada. **Los comandos
+están en `docs/infra/runbook.md`**:
 
-**Backup primero.** Siempre, aunque la migración parezca inofensiva:
+| Qué | Dónde |
+|---|---|
+| Desplegar: qué va a entrar, el backup previo, `deploy/scripts/deploy.sh` y la comprobación | runbook, 4.1 |
+| Volver atrás a un commit anterior | runbook, 4.2 |
+| Si `deploy.sh` falla | runbook, 4.3 |
+| Restaurar la base desde un backup | runbook, 4.8 |
 
-```bash
-mysqldump --single-transaction --routines sigev \
-  | gzip \
-  | gpg --batch --yes --symmetric --cipher-algo AES256 \
-        --passphrase-file /root/.sigev_backup_pass \
-        -o /root/backup-pre-deploy-$(date +%F).sql.gz.gpg
+Lo que no cambió con la mudanza, y por qué:
 
-gpg --batch --quiet --decrypt --passphrase-file /root/.sigev_backup_pass \
-    /root/backup-pre-deploy-$(date +%F).sql.gz.gpg | gunzip | tail -1
-```
+- **Backup primero, siempre**, aunque la migración parezca inofensiva. Hoy lo hace
+  `/etc/sigev/backup-predeploy.sh`, que además comprueba que el volcado termine en
+  `-- Dump completed`. Si falla, no se despliega.
+- **Restaurar**: la falla peligrosa **no** es tipear mal el nombre —un archivo que
+  no existe frena el bloque— sino **elegir el backup equivocado**. Uno viejo que sí
+  existe se restaura sin chistar sobre la base viva y se lleva puesto todo lo
+  posterior. Por eso el procedimiento del runbook primero **lista** los candidatos,
+  después comprueba el elegido, y recién al final toca la base.
 
-La última línea tiene que decir `-- Dump completed on …`. Si no, **no sigas**.
-
-**El deploy**, en una sola línea copiable:
-
-```bash
-cd /root/dev/ciudadela && git pull --ff-only && npm ci && npx prisma migrate deploy && NODE_ENV=production npx prisma db seed && npm run build && pm2 restart sigev --update-env && pm2 save && pm2 logs sigev --lines 20 --nostream
-```
-
-Es lo que hace `bash deploy.sh`, más el `pm2 logs … --nostream` del final, que el
-script no incluye. Paso por paso:
+Paso por paso, lo que corre `deploy/scripts/deploy.sh`:
 
 | Paso | Por qué |
 |---|---|
-| `git pull --ff-only` | nunca un merge en el VPS |
+| `git pull --ff-only` | nunca un merge en el servidor |
 | `npm ci` | **sin** `--omit=dev`: `prisma` y `tsx` son devDependencies |
 | `prisma migrate deploy` | aplica lo que falte. **Nunca `db push`** |
 | `db seed` | claves nuevas de `configuration`; es idempotente y no pisa lo cargado |
+| borrar `.next/cache/fetch-cache` | la caché de datos sobrevive a la compilación y no tiene vencimiento |
 | `npm run build` | acá se **hornean** `AUTH_URL` y `NEXT_PUBLIC_TURNSTILE_SITE_KEY` |
-| `pm2 restart --update-env` | sin `--update-env` no toma los cambios del `.env` |
+| `pm2 startOrReload … --update-env` | recarga la app en el PM2 de `sigev`, con el `.env` nuevo |
+| verificación | `/` e `/ingresar` en 200, la guarda de las tareas, y el puerto solo en `127.0.0.1` |
 
-**Restaurar** si algo sale mal. Ojo con cuál: la falla peligrosa **no** es tipear
-mal el nombre —un archivo que no existe falla cerrado y no pasa nada— sino **elegir
-el backup equivocado**. Uno viejo que sí existe se restaura sin chistar sobre la
-base viva y se lleva puesto todo lo posterior. Por eso primero se **listan** los
-candidatos, después se fija el elegido **en su propia variable**, y recién al final
-se toca la base.
-
-```bash
-# 1. Qué backups hay, con su fecha. Elegí mirando, no de memoria.
-ls -lh --time-style=long-iso /root/backup-pre-deploy-*.sql.gz.gpg
-```
-
-```bash
-# 2. Fijá el elegido. El caso normal es el de hoy: el deploy salió mal recién.
-export RESTORE_FILE=/root/backup-pre-deploy-$(date +%F).sql.gz.gpg
-echo "$RESTORE_FILE"
-```
-
-Si el que querés es **otro**, esta es la única línea que se edita a mano, y el
-nombre se copia **tal cual lo mostró el paso 1**:
-
-```bash
-export RESTORE_FILE=/root/backup-pre-deploy-2026-08-19.sql.gz.gpg
-echo "$RESTORE_FILE"
-```
-
-```bash
-# 3. Verificá que ES el que creés: tiene que descifrar y decir cuándo se tomó.
-test -s "$RESTORE_FILE" && gpg --batch --quiet --decrypt \
-    --passphrase-file /root/.sigev_backup_pass "$RESTORE_FILE" \
-  | gunzip | tail -1
-```
-
-La salida tiene que decir `-- Dump completed on …` **con la fecha y la hora del
-backup que querés restaurar**. Si no descifra, si no dice eso, o si la fecha no es
-la que esperabas, **frená acá**: todavía no se tocó nada.
-
-```bash
-# 4. Recién ahora, y sólo ahora, sobre la base viva.
-test -s "$RESTORE_FILE" && gpg --batch --quiet --decrypt \
-    --passphrase-file /root/.sigev_backup_pass "$RESTORE_FILE" \
-  | gunzip | mysql sigev && pm2 restart sigev --update-env
-```
-
-El `test -s "$RESTORE_FILE" &&` de los pasos 3 y 4 es a propósito: si pegás el
-bloque en una terminal nueva —donde el `export` del paso 2 no existe— o el archivo
-no está, la condición es falsa y **nada de lo que sigue corre**. Es la regla de 4.3
-aplicada al único bloque destructivo del documento.
-
-Y volvé el código al commit anterior (`git log --oneline -5` antes de tirar del
-pull te da a cuál).
+Hasta la mudanza al usuario `sigev` este apartado traía el backup, la línea de
+despliegue y la restauración como bloques para pegar como root en la carpeta
+vieja. Quedaron en el historial:
+`git show 2fddbac:docs/10-runbook-dominio-produccion.md`.
 
 > **Ojo con volver el código atrás desde el calendario de actividades.** Volver
 > a un commit anterior a los cuatro espacios sólo es seguro **mientras no exista
@@ -396,6 +289,13 @@ los archivos de `datos/`. La suscripción del piloto **no** se rescata a propós
 vuelve a aparecer en "Sin vincular" y se vincula desde el panel, que es el camino
 que la fase 4B dejó hecho.
 
+> **Quién corre cada bloque de este apartado.** Los de `mysql` y `mysqldump` se
+> corren como root, que entra a la base sin contraseña desde su consola. Los que
+> empiezan con `sudo -u sigev -H` corren como el usuario de la app, desde
+> `/srv/sigev/app`: root no ejecuta nada de esa carpeta (`docs/infra/runbook.md`,
+> 1.2). Este procedimiento se corrió una sola vez, el 22/08/2026, cuando la app
+> todavía vivía en la carpeta de root.
+
 **Antes de tipear nada**: apagá ASOCIATE desde `/admin/configuracion` y no uses el
 panel hasta terminar. Una solicitud que entre en el medio es de un vecino de verdad
 y se la lleva puesta el rearmado.
@@ -415,7 +315,6 @@ mysqldump --single-transaction --routines --databases sigev \
 gpg --batch --quiet --decrypt --passphrase-file /root/.sigev_backup_pass \
     /root/backup-pre-rearmado-$STAMP.sql.gz.gpg | gunzip | tail -1
 
-install -d -m 750 /var/sigev/recibos
 tar czf /root/backup-archivos-$STAMP.tar.gz -C /var/sigev uploads recibos
 tar tzf /root/backup-archivos-$STAMP.tar.gz | wc -l
 ```
@@ -467,7 +366,7 @@ CREATE DATABASE sigev CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 que reponga las claves nuevas sin pisar las cargadas:
 
 ```bash
-cd /root/dev/ciudadela && npx prisma migrate deploy
+sudo -u sigev -H bash -lc 'cd /srv/sigev/app && npx prisma migrate deploy'
 ```
 
 **Paso 5 — Restaurar las seis tablas.** El orden respeta las claves foráneas
@@ -509,17 +408,16 @@ Los seis números tienen que ser los del paso 2.
 los módulos nuevos agregaron y el valor de cuota inicial si la tabla está vacía:
 
 ```bash
-cd /root/dev/ciudadela && NODE_ENV=production npx prisma db seed
+sudo -u sigev -H bash -lc 'cd /srv/sigev/app && NODE_ENV=production npx prisma db seed'
 ```
 
 **Paso 7 — Datos fundacionales**, en este orden (las calles primero: el padrón las
 referencia):
 
 ```bash
-cd /root/dev/ciudadela
-npx tsx scripts/import-calles.ts
-npx tsx scripts/import-padron.ts --prune --yes
-npx tsx scripts/import-deuda.ts
+sudo -u sigev -H bash -lc 'cd /srv/sigev/app && npx tsx scripts/import-calles.ts'
+sudo -u sigev -H bash -lc 'cd /srv/sigev/app && npx tsx scripts/import-padron.ts --prune --yes'
+sudo -u sigev -H bash -lc 'cd /srv/sigev/app && npx tsx scripts/import-deuda.ts'
 ```
 
 `--prune --yes` borra del libro las fichas que **no** están en el Excel. Sobre una
@@ -571,8 +469,15 @@ y los backups del paso 1 se borran con `shred -u` cuando estés seguro, no antes
 - **Nunca `prisma db push`.** Migraciones siempre, y sólo `migrate deploy`.
 - **Nunca un backup sin verificar.** Un `.sql.gz.gpg` que no se puede descifrar y
   cuya última línea no dice `-- Dump completed on …` no es un backup.
-- **NO tocar `instances` de PM2.** El sistema asume **un solo proceso**: mutex por
-  DNI, mutex por socio y rate limiters viven en memoria (`docs/03`).
+- **NO tocar `instances` de PM2** (`deploy/ecosystem.config.cjs`). El sistema asume
+  **un solo proceso**: mutex por DNI, mutex por socio y rate limiters viven en
+  memoria (`docs/03`).
+- **PM2, siempre como `sigev`.** Todo comando de PM2 de SIGeV va con
+  `sudo -u sigev -H bash -lc '...'`. Nunca `pm2` como root (el PM2 de root es de CB
+  Infra, Hydro y sir), y nunca `pm2 kill`, `pm2 delete all`, `pm2 stop all` ni
+  `pm2 update`. La lista completa está en `docs/infra/runbook.md`, 1.2 y 4.11.
+- **Root no ejecuta nada de `/srv/sigev`, ni compila ahí.** Los scripts del repo se
+  corren como `sigev` (`docs/infra/runbook.md`, 4.10).
 - **No se prueban cobros en producción.** Desde el 22/08/2026 el dominio corre con
   credenciales productivas de Mercado Pago: ahí la plata es de un vecino. El
   circuito de pagos se prueba en el sandbox local (`docs/11` Parte J).
@@ -600,36 +505,13 @@ Mercado Pago, porque de ellas depende que los débitos avisen (`docs/11` Parte D
   diagnostica: `docs/11` Parte I §8.
 
 **3. Segunda línea del crontab** — la conciliación diaria. Sin ella no hay red si un
-aviso de MP se pierde:
-
-```bash
-# La línea del secreto tiene que existir ANTES: sin ella el cron manda un Bearer vacío.
-test -s /root/.sigev-cron-secret || echo 'FALTA /root/.sigev-cron-secret — pará acá'
-
-crontab -l > /root/crontab.bak
-
-if crontab -l | grep -q 'cron/reconcile'; then
-  echo 'La línea de reconcile YA está: no se agrega nada.'
-else
-  (crontab -l; echo '17 3 * * * curl -sS --max-time 900 -X POST -H "Authorization: Bearer $(cat /root/.sigev-cron-secret)" https://vecinalciudadela.ar/api/cron/reconcile >> /var/log/sigev-cron.log 2>&1') | crontab -
-fi
-
-crontab -l
-```
-
-El `if` es lo que lo hace **idempotente**: corrido dos veces no deja dos líneas de
-reconcile. La versión sin `if` —`(crontab -l; echo …) | crontab -` a secas— duplica
-la línea en el segundo intento, y dos conciliaciones simultáneas a las 03:17 no
-rompen nada (la idempotencia por `mpPaymentId` aguanta) pero ensucian `cron_runs` y
-duplican las llamadas a MP.
-
-Tienen que quedar **dos** líneas: solicitudes 08:05 y conciliación 03:17. El archivo
-`/root/.sigev-cron-secret` tiene que existir, con permisos `600` y el mismo valor que
-`CRON_SECRET` del `.env`.
-
-> **Al desplegar la 4C esas dos pasan a ser seis** (§4.5, y el bloque completo en
-> `docs/11` Parte H). Este párrafo describe el estado tras la 4B, que es lo que
-> había en el VPS al escribirlo.
+aviso de MP se pierde. Al desplegar la 4B se agregó al crontab de root, con el
+secreto leído de un archivo de root; al desplegar la 4C las líneas pasaron a ser
+seis (§4.5). **Desde la mudanza al usuario `sigev` las cinco tareas están en el
+crontab de `sigev`** (`deploy/cron/sigev.crontab`): llaman a la app por
+`127.0.0.1:3006` con el secreto en `/srv/sigev/.cron-header`, y el backup quedó
+como única línea del crontab de root. Cómo se instala y cómo se comprueba:
+`docs/infra/runbook.md`, 4.7.
 
 **4. Vincular las dos suscripciones preexistentes**, desde
 `/admin/tesoreria/suscripciones` (hace falta **superadmin**):
@@ -640,21 +522,17 @@ Tienen que quedar **dos** líneas: solicitudes 08:05 y conciliación 03:17. El a
 Verificación: el bloque "Vinculadas" muestra $6.000 y $3.000, sin badge de
 divergencia. Es un paso del checklist de lanzamiento de `docs/07`.
 
-**5. Correr la conciliación una vez a mano** y leer el resumen:
-
-```bash
-curl -sS --max-time 900 -X POST \
-  -H "Authorization: Bearer $(cat /root/.sigev-cron-secret)" \
-  https://vecinalciudadela.ar/api/cron/reconcile -w '\nHTTP %{http_code}\n'
-```
+**5. Correr la conciliación una vez a mano** y leer el resumen. Hoy se corre desde
+el servidor, como `sigev`: `docs/infra/runbook.md`, 4.7 ("Correr una tarea a
+mano", con `TAREA=reconcile`).
 
 - **HTTP 200** = sin errores. **HTTP 207** = corrió entera pero algo falló, y el
   motivo está en `errors[]`. 207 no es "casi bien".
-- **Un `524` no es un fallo de la corrida.** El `--max-time 900` es del `curl`, pero
-  el dominio está detrás de Cloudflare, que corta el origen a los ~100 s. Con dos
-  suscripciones vivas la corrida termina en segundos y no se llega ni cerca; el día
-  que sean cientos, el `curl` puede volver con 524 **mientras la corrida sigue del
-  lado del servidor**. No la relances: el resultado real queda en `cron_runs`.
+- **El `524` de Cloudflare ya no aplica.** Hasta la mudanza las tareas se llamaban
+  por el dominio, y Cloudflare cortaba la conexión a los ~100 s con un 524
+  **mientras la corrida seguía del lado del servidor**. Desde que se llaman por
+  `127.0.0.1:3006`, el único tope es el `--max-time 900` del `curl`. Lo que pasó
+  de verdad en una corrida está siempre en `cron_runs`.
 - **Esto además cierra el único punto que no se pudo verificar en sandbox**: que
   `GET /v1/payments/search` **indexe** (en sandbox devuelve `total=0` aun sin
   filtros). Si el paso 1 responde sin error y con totales coherentes, el paso 1 de
@@ -692,21 +570,18 @@ cuatro índices—, sin un solo `DROP` ni `MODIFY`. Verificada contra la base lo
 `information_schema`, no sólo por `migrate status`. No toca `payments`, `fees`,
 `receipts` ni `receipt_sequences`.
 
-**2. Variables de entorno**: dos, y **ninguna es obligatoria** (las dos tienen
-default). Se agregan al `.env` del VPS antes del build:
+**2. Variables de entorno**: dos. Se agregaron al `.env` del servidor antes del
+build, con estos valores: `BACKUP_DIR=/var/sigev/backups` y `MAIL_BATCH_CAP=50`.
+Hoy el `.env` lo edita Mariano (`docs/infra/runbook.md`, 4.6).
 
-```bash
-cd /root/dev/ciudadela
-grep -q '^BACKUP_DIR='     .env || echo 'BACKUP_DIR=/var/sigev/backups' >> .env
-grep -q '^MAIL_BATCH_CAP=' .env || echo 'MAIL_BATCH_CAP=50'            >> .env
-grep -n 'BACKUP_DIR\|MAIL_BATCH_CAP' .env
-```
-
-- **`BACKUP_DIR`** tiene que ser **la misma carpeta que escribe `scripts/backup.sh`**
-  (`WORK=/var/sigev/backups`, línea 12), porque lo que la pantalla lee es el sello
-  `LAST_OK` que ese script deja ahí. Si no está, `/admin/salud` dice **"Sin
-  configurar"** y no puede afirmar nada sobre el backup; si apunta a otra carpeta,
-  dice **"Sin rastro"**, que es peor porque parece un backup roto.
+- **`BACKUP_DIR`** tiene que ser **la misma carpeta que escribe el backup nocturno**
+  (`deploy/backup/sigev-backup.sh`, que en el servidor corre desde su copia
+  `/etc/sigev/backup.sh`; su carpeta de trabajo es `/var/sigev/backups`), porque lo
+  que la pantalla lee es el sello `LAST_OK` que ese script deja ahí. Si no está,
+  `/admin/salud` dice **"Sin configurar"**; si apunta a otra carpeta, dice **"Sin
+  rastro"**, que es peor porque parece un backup roto. Desde la mudanza
+  `deploy/scripts/deploy.sh` la exige: frena antes de cambiar nada si falta o si
+  `sigev` no puede leer esa carpeta.
 - **`MAIL_BATCH_CAP`** es el tope de correos **por corrida** (default 50; un 0 o
   basura cae al default). No es un tope de cobros: el presupuesto se consume siempre
   río abajo de la escritura del dinero.
@@ -714,11 +589,7 @@ grep -n 'BACKUP_DIR\|MAIL_BATCH_CAP' .env
   `/admin/configuracion` (paso 4), como los ids de plan de Mercado Pago: cambiar
   quién recibe el resumen no puede exigir un deploy ni un `pm2 restart`.
 
-**3. El deploy**, que es el de 4.1 sin nada agregado (backup previo primero):
-
-```bash
-cd /root/dev/ciudadela && git pull --ff-only && npm ci && npx prisma migrate deploy && NODE_ENV=production npx prisma db seed && npm run build && pm2 restart sigev --update-env && pm2 save && pm2 logs sigev --lines 20 --nostream
-```
+**3. El deploy**, que es el de 4.1 sin nada agregado (backup previo primero).
 
 Después del restart, **en este orden**:
 
@@ -743,20 +614,15 @@ que verse recién desplegado:
 dirección de la Comisión. **Vacío = el resumen no se manda a nadie**, y la corrida
 igual cierra en verde: `recipients: 0` no es un fallo.
 
-**6. Las líneas del crontab** — el bloque idempotente de `docs/11` Parte H, "El
-crontab final: seis líneas". Tienen que quedar **seis**: `reconcile` 03:17, backup
-04:00, `applications` 08:05, `accrual` 00:30, `digest` 07:30 y `reminder` 10:00.
+**6. Las líneas del crontab.** Al desplegar la 4C quedaron **seis** en el crontab
+de root: `reconcile` 03:17, backup 04:00, `applications` 08:05, `accrual` 00:30,
+`digest` 07:30 y `reminder` 10:00. Desde la mudanza son cinco en el crontab de
+`sigev` y la del backup en el de root (`docs/infra/runbook.md`, 4.7 y 4.8).
 
-**7. Prueba en seco de los tres endpoints nuevos**, sin esperar al horario:
-
-```bash
-export S=$(cat /root/.sigev-cron-secret)
-for j in accrual reminder digest; do
-  echo "== $j"
-  curl -sS -X POST -H "Authorization: Bearer $S" \
-    "https://vecinalciudadela.ar/api/cron/$j" -w '\nHTTP %{http_code}\n'
-done
-```
+**7. Prueba en seco de los tres endpoints nuevos**, sin esperar al horario. Se
+hizo con un `curl` a cada uno. La forma de hoy está en `docs/infra/runbook.md`,
+4.7: la sonda que prueba el secreto sin correr nada, y "Correr una tarea a mano"
+para `digest`.
 
 `accrual` y `reminder` van a responder `{"skipped":"not_first_day"}` y
 `{"skipped":"not_last_day"}` cualquier día que no sea el suyo, y **eso es lo
@@ -774,18 +640,14 @@ sin destinatarios cierra en verde con `recipients: 0`.
 En los tres, sin la cabecera `Authorization` tiene que dar **401**; si `CRON_SECRET`
 no está en el `.env`, **503**.
 
-**8. La verificación que cierra la fecha dura.** El 01/10/2026, después de las
-00:30, el devengo tiene que tener **su línea**:
-
-```bash
-grep 'api/cron/accrual' /var/log/sigev-cron.log | tail -3
-```
-
-La del 01/10 **no** dice `skipped`: dice el summary con `feesCreated`. Y en
-`/admin/salud` el job "Devengo de cuotas" pasa de "Nunca corrió" a su última corrida.
-Si ese día no corrió, la escotilla está en `docs/11` Parte H ("Las dos escotillas"):
+**8. La verificación que cerró la fecha dura.** El 01/10/2026, después de las
+00:30, el devengo tenía que tener su corrida: la del día 1 **no** dice `skipped`,
+dice el summary con `feesCreated`, y en `/admin/salud` el job "Devengo de cuotas"
+pasa de "Nunca corrió" a su última corrida. Hoy el log del devengo es
+`/srv/sigev/logs/cron-accrual.log` (`docs/infra/runbook.md`, 4.4). Si un día 1 no
+corre, la escotilla está en el runbook, 4.7 ("Las dos escotillas"):
 `POST /api/cron/accrual?force=1`, que se puede disparar cualquier día del mes y
-**volver a correr sin duplicar nada**.
+**volver a correr sin duplicar nada**. Qué responde cada una: `docs/11` Parte H.
 
 **9. Ojo con `EMAIL_ALLOWLIST`.** Mientras siga definida en producción, el
 recordatorio y el resumen se bloquean para toda dirección que no esté en la lista.
@@ -815,7 +677,7 @@ curl -s  https://vecinalciudadela.ar/robots.txt | tail -2
 Y entrá a `/ingresar` desde el navegador: las dos claves de Turnstile cierran el
 panel entero, y `NEXT_PUBLIC_TURNSTILE_SITE_KEY` se hornea en el build. `npm run
 build` falla a propósito si falta alguna (guarda de `next.config.ts`), pero un
-`pm2 restart` con el `.env` mutilado sigue siendo posible.
+reinicio de la app con el `.env` mutilado sigue siendo posible.
 
 ### 4.7 Específico del módulo de documentos institucionales (estatuto, memorias, balances)
 
@@ -824,7 +686,7 @@ entorno nueva y ningún cron. Lo que tiene de propio es **un paso posterior que 
 es opcional**.
 
 > **El estatuto hay que importarlo, y en la misma sesión del deploy.** Entre el
-> `pm2 restart` y la corrida del script, `/mi/documentos` se ve **vacía** para
+> despliegue y la corrida del script, `/mi/documentos` se ve **vacía** para
 > todo socio y el estatuto queda **inaccesible**: la ruta vieja
 > (`GET /api/mi/estatuto`, que servía `datos/estatuto.pdf`) se **eliminó** en
 > este módulo. Anotarlo como tarea suelta no alcanza — el proyecto ya tiene un
@@ -836,16 +698,14 @@ es opcional**.
 enum de tipo—, sin un solo `DROP` ni `MODIFY` sobre lo existente. No toca
 `payments`, `fees`, `receipts` ni `members`.
 
-**2. El deploy**, que es el de 4.1 sin nada agregado (backup previo primero):
+**2. El deploy**, que es el de 4.1 sin nada agregado (backup previo primero).
+
+**3. Importar el estatuto — INMEDIATAMENTE después del deploy.** Una sola vez (se
+corrió el 30/08/2026). Los scripts del repo se corren como `sigev`
+(`docs/infra/runbook.md`, 4.10):
 
 ```bash
-cd /root/dev/ciudadela && git pull --ff-only && npm ci && npx prisma migrate deploy && NODE_ENV=production npx prisma db seed && npm run build && pm2 restart sigev --update-env && pm2 save && pm2 logs sigev --lines 20 --nostream
-```
-
-**3. Importar el estatuto — INMEDIATAMENTE después del restart.** Una sola vez:
-
-```bash
-cd /root/dev/ciudadela && npx tsx scripts/import-estatuto.ts
+sudo -u sigev -H bash -lc 'cd /srv/sigev/app && npx tsx scripts/import-estatuto.ts'
 ```
 
 Copia `datos/estatuto.pdf` (viene en el repo) a `UPLOADS_DIR/institucional/` con
@@ -891,9 +751,9 @@ vez hay que reimportar sobre una base rearmada (4.2).
 
 **Síntoma**: al subir un archivo desde el panel, la pantalla falla con
 `An unexpected response was received from the server` y en la consola del
-navegador se ve un **403** contra la URL de la página. En el VPS **no aparece
-nada**: `pm2 logs sigev` no registra el request, porque nunca llegó a la
-aplicación.
+navegador se ve un **403** contra la URL de la página. En el servidor **no aparece
+nada**: el log de la app (`docs/infra/runbook.md`, 4.4) no registra el request,
+porque nunca llegó a la aplicación.
 
 **Cómo se reconoce, en 10 segundos.** En la pestaña Red del navegador, cabeceras
 de respuesta del request que falló:
@@ -1006,17 +866,13 @@ chocaría contra el índice único.
 Ojo con la búsqueda del panel: el texto todo dígitos busca el **N° público**, no el
 `id`. Un id anotado en un papel dejó de servir como término de búsqueda.
 
-**2. El deploy**, que es el de 4.1 sin nada agregado (backup previo primero):
-
-```bash
-cd /root/dev/ciudadela && git pull --ff-only && npm ci && npx prisma migrate deploy && NODE_ENV=production npx prisma db seed && npm run build && pm2 restart sigev --update-env && pm2 save && pm2 logs sigev --lines 20 --nostream
-```
+**2. El deploy**, que es el de 4.1 sin nada agregado (backup previo primero).
 
 **3. Lo que cambia en el servidor sin que haya que tocar nada.**
 
 - **Archivos**: los reportes escriben en `UPLOADS_DIR/reports/{id}/`, que se **crea a
   demanda** bajo la carpeta de subidas que ya existe (`/var/sigev/uploads`). No hay que
-  crearla ni cambiarle permisos, y `scripts/backup.sh` ya la cubre porque respalda
+  crearla ni cambiarle permisos, y el backup nocturno (`deploy/backup/sigev-backup.sh`) ya la cubre porque respalda
   `UPLOADS_DIR` entero.
 - **Cron**: el del resumen diario (`30 7 * * *`, `/api/cron/digest`) **ahora además
   purga** antes de juntar las novedades. No es una línea nueva de crontab: es un paso
@@ -1075,13 +931,13 @@ disparó un falso positivo de la regla de React en el panel. Si una subida se bl
 procedimiento es el de **§4.8**, con una salvedad que cambia el criterio: **`/reportes`
 es una ruta pública y anónima**, así que la excepción tiene que ser lo más angosta
 posible (esa ruta y ese método, nunca la regla entera) y no se abre ninguna por
-adelantado. Un 403 sin rastro en `pm2 logs` es Cloudflare, no la app.
+adelantado. Un 403 sin rastro en el log de la app es Cloudflare, no la app.
 
 ### 4.10 Específico de la fase 4D (reparto de un cobro entre socios)
 
 Trae **una migración** (`20260910202715_payment_split`: columna
 `payments.split_of_payment_id` + FK + índice, y el valor `partial` en el enum de
-`mp_unmatched_payments.status`). `deploy.sh` la aplica; no hay backfill ni script.
+`mp_unmatched_payments.status`). `deploy/scripts/deploy.sh` la aplica; no hay backfill ni script.
 
 Nota de entorno **local** (no del VPS): medido en este repo el 10/09/2026,
 `npx prisma migrate dev` **no regeneró el cliente**. No está confirmado por qué (la
@@ -1103,20 +959,20 @@ Verificación post-deploy:
    "Mercado Pago". `/admin/salud` no cambia de veredicto.
    `/admin/salud` cuenta ahora las filas Parciales como pendientes.
 4. Si algo sale mal a mitad del reparto, **no hay estado intermedio**: es una sola
-   transacción. Revisar `pm2 logs sigev --lines 50 --nostream` por
+   transacción. Revisar el log de la app (`docs/infra/runbook.md`, 4.4) por
    `[treasury]` y volver a intentar desde la misma fila.
 
 ### 4.11 Específico del arreglo de pagos ajenos en la conciliación (11/09/2026)
 
-Sin migración ni variable de entorno: `git pull`, `npm run build`, `pm2 restart`
-según §4.1. Antes o después, en la bandeja, **descartar** la fila de $ 94,88 del
+Sin migración ni variable de entorno: un despliegue normal (§4.1). Antes o
+después, en la bandeja, **descartar** la fila de $ 94,88 del
 10/09 con motivo "Factura mensual de Mercado Pago por cargos de operar (percepción
 de IVA); no es un cobro". El descarte no crea pago y deja la fila como barrera; el
 egreso va al libro de tesorería, fuera de SIGeV.
 
 Después del restart:
 
-1. Corrida manual del reconcile con el `curl` de `docs/11` Parte H → HTTP **200**,
+1. Corrida manual del reconcile (`docs/infra/runbook.md`, 4.7, "Correr una tarea a mano") → HTTP **200**,
    `errors` vacío, y el resumen trae **`paymentsForeign`** (0 si la factura del
    10/09 ya quedó fuera de la ventana de 72 h; 1 si no).
 2. `/admin/salud` → Tareas → Conciliación muestra `paymentsForeign` entre los

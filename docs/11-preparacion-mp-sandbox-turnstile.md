@@ -212,7 +212,7 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 | `mp_plan_shared_id` | Parte C, `id` que devuelve el bloque del plan "SOCIO ADHERENTE/COLABORADOR" | `/admin/configuracion` |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Parte E (o dummy en local) | `.env` local y del VPS |
 | `TURNSTILE_SECRET_KEY` | Parte E (o dummy en local) | `.env` local y del VPS |
-| `CRON_SECRET` | lo generás vos: `openssl rand -hex 32` (cualquier cadena larga y aleatoria sirve) | `.env` del VPS **y** el crontab de la Parte H — los dos tienen que decir lo mismo |
+| `CRON_SECRET` | lo generás vos: `openssl rand -hex 32` (cualquier cadena larga y aleatoria sirve) | `.env` del servidor (`/srv/sigev/app/.env`) **y** `/srv/sigev/.cron-header`, la cabecera que mandan las tareas — los dos tienen que decir lo mismo |
 | `EMAIL_ALLOWLIST` | tus dos casillas de prueba, separadas por coma | `.env` del VPS (se BORRA en el lanzamiento) |
 
 `EMAIL_ALLOWLIST` mientras dure la etapa de pruebas:
@@ -265,227 +265,123 @@ Que el titular decida el resultado está verificado. Que se comporte igual en el
 > En sandbox, además, el **primer cobro de un preapproval tarda unos 20 segundos**
 > en aparecer después de autorizar: no es instantáneo, no lo des por perdido.
 
-## Parte H — Crontab del VPS
+## Parte H — Tareas programadas
 
-El endpoint `/api/cron/applications` manda el recordatorio de pago a las solicitudes
-creadas hace 3 días o más, y expira las creadas hace 7 días o más (el corte va por
-fecha de creación, no por última actividad), cancelando la suscripción en MP. Sin
-crontab **no corre solo**: las solicitudes abandonadas se quedan vivas para
-siempre y el débito de una que nadie completó nunca se cancela.
+> **Los comandos están en `docs/infra/runbook.md`, 4.7**: instalar o actualizar el
+> crontab, probar el secreto, correr una tarea a mano y las dos escotillas. Esta
+> parte explica qué hace cada tarea y cómo se lee lo que responde.
 
-Junto con el deploy del módulo, agregar al crontab de root (SSH puerto 2222,
-`crontab -e`):
+Desde la mudanza al usuario `sigev`, las cinco tareas de la app están en el
+crontab de **`sigev`** y el backup es la única línea del crontab de **root**. La
+fuente de las cinco es `deploy/cron/sigev.crontab`: una prueba controla sus horas
+y que cada ruta exista.
 
-```
-# SIGeV — mantenimiento diario de solicitudes (08:05 hora local)
-5 8 * * * curl -s --max-time 900 -X POST -H "Authorization: Bearer CRON_SECRET_REAL" https://vecinalciudadela.ar/api/cron/applications >> /var/log/sigev-cron.log 2>&1
-```
+| Hora | Qué | Cadencia real | Crontab |
+|---|---|---|---|
+| `30 0 * * *` | `/api/cron/accrual` | todos los días, **actúa el día 1** | `sigev` |
+| `17 3 * * *` | `/api/cron/reconcile` | todos los días, actúa todos los días | `sigev` |
+| `0 4 * * *` | `/etc/sigev/backup.sh` | todos los días (**no** es un endpoint) | root |
+| `30 7 * * *` | `/api/cron/digest` | todos los días, **sin novedades no envía** | `sigev` |
+| `5 8 * * *` | `/api/cron/applications` | todos los días, actúa todos los días | `sigev` |
+| `0 10 * * *` | `/api/cron/reminder` | todos los días, **actúa el último día del mes** | `sigev` |
 
-reemplazando `CRON_SECRET_REAL` por el valor de `CRON_SECRET` del `.env` del
-VPS (definilo ahí si todavía no existe: cualquier string largo aleatorio,
-p. ej. la salida de `openssl rand -hex 32`). Si preferís no dejar el secreto a la
-vista en el crontab, guardalo en un archivo con permisos `600` y leelo:
+Cada tarea llama a la app **desde el mismo servidor**, por `http://127.0.0.1:3006`,
+y manda el secreto leyendo la cabecera entera de `/srv/sigev/.cron-header` (`600`,
+de `sigev`): así el secreto no queda escrito en la línea de comandos, donde
+cualquier usuario del servidor lo vería con `ps`. Desde internet `/api/cron/` no
+existe: Nginx contesta 404. Cada corrida deja en su log
+(`/srv/sigev/logs/cron-<tarea>.log`) dos líneas: la fecha, y la respuesta con su
+código entre corchetes.
 
-```
-5 8 * * * curl -s --max-time 900 -X POST -H "Authorization: Bearer $(cat /root/.sigev-cron-secret)" https://vecinalciudadela.ar/api/cron/applications >> /var/log/sigev-cron.log 2>&1
-```
+El secreto es `CRON_SECRET` del `.env` del servidor, y la cabecera tiene que decir
+lo mismo. Sin crontab las tareas **no corren solas**: las solicitudes abandonadas
+se quedan vivas para siempre, el débito de una que nadie completó nunca se cancela,
+y un aviso perdido de Mercado Pago no lo repara nada.
 
-> **Por qué `--max-time 900` y no el default.** La **primera** corrida arrastra el
-> backlog acumulado desde el despliegue: cada solicitud vencida con suscripción
-> dispara un `cancelPreapproval` contra Mercado Pago, y van **en serie**. Quince
-> minutos es holgado a propósito.
->
-> Y si aun así se corta por tiempo, **eso no es un fallo**: lo que la corrida
-> alcanzó a hacer quedó hecho y asentado en la auditoría, y la corrida del día
-> siguiente termina el resto. No la relances a mano en bucle.
+El backup de las 04:00 **no** es un endpoint: es el script de shell que deja el
+sello `LAST_OK` que `/admin/salud` lee, y lo corre root porque vuelca también las
+bases de CB Infra y de sir (`docs/infra/runbook.md`, 4.8). Si nunca corrió, el
+panel dice **"Sin rastro"** —que es distinto de "Atrasado"—.
 
-Cómo saber que anduvo:
+### Qué hace cada una
 
-```bash
-tail -5 /var/log/sigev-cron.log     # cada corrida deja {"reminded":N,"expired":N,"errors":N}
-```
+- **`applications`** (Módulo 3) manda el recordatorio de pago a las solicitudes
+  creadas hace 3 días o más, y expira las creadas hace 7 días o más (el corte va
+  por fecha de creación, no por última actividad), cancelando la suscripción en MP.
+  Cada corrida deja `{"reminded":N,"expired":N,"errors":N}`.
+- **`reconcile`** (fase 4B) es **la red de contención de la plata**: recupera los
+  pagos y los débitos cuyo webhook no llegó, sincroniza el estado de las
+  suscripciones contra MP y avisa de divergencias de monto. Cada corrida escribe
+  una fila en `cron_runs` con el resumen completo (`paymentsRecovered`,
+  `debitsRecovered`, `subscriptionsSynced`, `amountDivergent`, `errors`…), que se
+  lee desde `/admin/salud`.
+- **`accrual`**, **`reminder`** y **`digest`** (fase 4C) corren todos los días y
+  **deciden adentro** si actúan:
+  - `accrual` responde `{"skipped":"not_first_day"}` los días 2 a 31,
+  - `reminder` responde `{"skipped":"not_last_day"}` salvo el último día del mes,
+  - `digest` responde `{"skipped":"no_news"}` los días sin novedades.
 
-Un `401` en el log significa que el `CRON_SECRET` del crontab no coincide con el
-del `.env`; un `503`, que la variable no está definida en el `.env` del VPS.
-
-### Segunda línea: conciliación diaria con Mercado Pago (fase 4B)
-
-`/api/cron/reconcile` es **la red de contención de la plata**: recupera los pagos
-y los débitos cuyo webhook no llegó, sincroniza el estado de las suscripciones
-contra MP y avisa de divergencias de monto. Sin esta línea, un aviso perdido de
-Mercado Pago no lo repara nada — y el caso concreto que existe para atajar es el
-débito mensual del socio 14.
-
-```
-# SIGeV — conciliación diaria con Mercado Pago (03:17 hora local)
-17 3 * * * curl -sS --max-time 900 -X POST -H "Authorization: Bearer $(cat /root/.sigev-cron-secret)" https://vecinalciudadela.ar/api/cron/reconcile >> /var/log/sigev-cron.log 2>&1
-```
-
-Con `crontab -e` esa línea se pega y listo. Si preferís agregarla desde la shell,
-usá el bloque **idempotente** de `docs/10` §4.4: `(crontab -l; echo …) | crontab -`
-a secas **duplica la línea** si lo corrés dos veces. Y antes de cualquiera de las
-dos, comprobá que el archivo del secreto exista —`test -s /root/.sigev-cron-secret`—:
-si no está, el cron manda un `Bearer` vacío y todas las corridas mueren en 401.
-
-Mismo esquema que la línea de solicitudes: `CRON_SECRET` del `.env` del VPS, y
-`--max-time 900` porque el paso 2 recorre **una búsqueda por cada suscripción
-viva** contra la API de MP, en serie.
-
-> **`--max-time 900` no manda solo.** El dominio está **proxied por Cloudflare**,
-> que corta la conexión al origen a los ~100 s y devuelve **524**. Hoy da igual —con
-> dos suscripciones vivas la corrida termina en segundos—, pero el día que sean
-> cientos el `curl` va a volver con 524 **mientras la corrida sigue del lado del
-> servidor**. Un 524 en el log no significa que no haya corrido: lo que pasó de
-> verdad está en `cron_runs`, y ahí hay que mirarlo antes de relanzar nada.
-
-De madrugada y no a las 08:05 por dos razones: es el hueco más tranquilo (el
-backup nocturno ya terminó) y deja cinco horas de margen antes de que corra el
-mantenimiento de solicitudes, que también habla con Mercado Pago. Y al minuto
-**17, no en punto**: la cuota que corta el 429 `local_rate_limited` es
-**compartida** entre clientes de MP (lo dice su propia FAQ), y a las horas
-redondas se amontonan los crons de todo el mundo — las corridas del 24/08 y del
-30/08/2026 se comieron 429 con menos de diez llamadas. Correr a un minuto
-"feo" esquiva esa estampida; el reintento con jitter de `src/lib/mp/retry.ts`
-es la otra mitad del mismo arreglo.
-
-Cómo leer el resultado:
-
-```bash
-tail -3 /var/log/sigev-cron.log
-mysql sigev -e "SELECT id, started_at, ok, summary FROM cron_runs WHERE job='reconcile' ORDER BY id DESC LIMIT 1\G"
-```
-
-- **HTTP 200** = corrida sin errores. **HTTP 207** = corrió entera pero algún paso
-  falló, y los motivos están en `errors[]` del cuerpo y de `cron_runs.summary`.
-  **207 no es "casi 200": es la única señal de que la red se rompió.**
-- Cada corrida escribe una fila en `cron_runs` con el resumen completo
-  (`paymentsRecovered`, `debitsRecovered`, `subscriptionsSynced`,
-  `amountDivergent`, `errors`…). Hasta que exista `/admin/salud` (fase 4C), esa
-  tabla y el asiento de auditoría `reconcile_cron` son el único lugar donde mirar.
-- Un `401` sigue significando secreto que no coincide; un `503`, `CRON_SECRET`
-  sin definir en el `.env`.
-
-### El crontab final: seis líneas (fase 4C, 24/08/2026)
-
-Cinco endpoints de la app más el backup. Este es el estado **completo y
-definitivo** del crontab de root del VPS:
-
-| Hora | Qué | Cadencia real |
-|---|---|---|
-| `17 3 * * *` | `/api/cron/reconcile` | todos los días, actúa todos los días |
-| `0 4 * * *` | `backup.sh` | todos los días (**no** es un endpoint) |
-| `5 8 * * *` | `/api/cron/applications` | todos los días, actúa todos los días |
-| `30 0 * * *` | `/api/cron/accrual` | todos los días, **actúa el día 1** |
-| `30 7 * * *` | `/api/cron/digest` | todos los días, **sin novedades no envía** |
-| `0 10 * * *` | `/api/cron/reminder` | todos los días, **actúa el último día del mes** |
-
-Bloque copiable para dejarlo así. Es **idempotente**: se puede correr más de una
-vez sin duplicar ninguna línea.
-
-```bash
-# La línea del secreto tiene que existir ANTES: sin ella el cron manda un Bearer
-# vacío y todas las corridas mueren en 401.
-test -s /root/.sigev-cron-secret || echo 'FALTA /root/.sigev-cron-secret — pará acá'
-
-crontab -l > /root/crontab.bak
-
-export CRON_URL=https://vecinalciudadela.ar/api/cron
-add_cron() {  # $1 = expresión horaria, $2 = job
-  local line="$1 curl -sS --max-time 900 -X POST -H \"Authorization: Bearer \$(cat /root/.sigev-cron-secret)\" $CRON_URL/$2 >> /var/log/sigev-cron.log 2>&1"
-  crontab -l 2>/dev/null | grep -qF "/api/cron/$2" || (crontab -l 2>/dev/null; echo "$line") | crontab -
-}
-add_cron "17 3 * * *" reconcile     # conciliación con Mercado Pago (al 17: esquiva la estampida de la hora en punto)
-add_cron "5 8 * * *"  applications  # mantenimiento de solicitudes
-add_cron "30 0 * * *" accrual       # devengo — corre a diario, ACTÚA el día 1
-add_cron "30 7 * * *" digest        # resumen diario — sin novedades no envía
-add_cron "0 10 * * *" reminder      # recordatorio — ACTÚA el último día del mes
-
-crontab -l | grep -E 'backup|api/cron'   # verificación: 5 de app + el backup
-```
-
-El `grep -qF` es lo que lo hace idempotente. La versión sin guarda
-—`(crontab -l; echo …) | crontab -` a secas— **duplica la línea** en el segundo
-intento.
-
-> **Ojo: la idempotencia es por EXISTENCIA, no por contenido.** Si el VPS ya
-> tiene la línea de reconcile con el horario viejo (`0 3 * * *`, instalada el
-> 24/08/2026), el bloque de arriba **no la corrige**: ve que existe y no hace
-> nada. Migrarla es un reemplazo aparte, también idempotente (si ya dice
-> `17 3`, el `sed` no cambia nada):
->
-> ```bash
-> crontab -l | sed 's|^0 3 \(\* \* \* curl.*api/cron/reconcile\)|17 3 \1|' | crontab -
-> crontab -l | grep 'api/cron/reconcile'   # tiene que decir 17 3 * * *
-> ```
-
-**La sexta línea es la del backup**, a las 04:00 (`scripts/backup.sh:3` dice esa
-hora), y **no** es un endpoint: es el script de shell que deja el sello `LAST_OK`
-que `/admin/salud` lee. Por eso el bloque de arriba no la agrega, sólo la verifica
-—la ruta con la que quedó instalada en el VPS la dice el propio `crontab -l`, este
-documento no la fija—. Si nunca se instaló, el panel va a decir **"Sin rastro"**
-—que es distinto de "Atrasado"— y hay que instalarla antes de creerle a esa
-tarjeta.
-
-**Los tres crons nuevos corren todos los días y deciden adentro** si actúan:
-
-- `accrual` responde `{"skipped":"not_first_day"}` los días 2 a 31,
-- `reminder` responde `{"skipped":"not_last_day"}` salvo el último día del mes,
-- `digest` responde `{"skipped":"no_news"}` los días sin novedades.
-
-Ninguna de esas respuestas escribe una fila en `cron_runs`, y eso es a propósito:
-`/admin/salud` muestra la última corrida **efectiva**, y 29 filas vacías por mes
-taparían la única que importa. **Un `skipped` en `/var/log/sigev-cron.log` es una
-corrida sana.**
+Ninguna de esas tres respuestas escribe una fila en `cron_runs`, y eso es a
+propósito: `/admin/salud` muestra la última corrida **efectiva**, y 29 filas vacías
+por mes taparían la única que importa. **Un `skipped` en el log es una corrida
+sana.**
 
 Por eso la pantalla tampoco los mide a los cinco con la misma vara: `reconcile` y
 `applications` se esperan cada 24 h, `accrual` y `reminder` **cada 31 días**, y
 `digest` cada 7 (con 160 vigentes y el débito concentrado alrededor del 10, el día
 sin novedades va a ser la regla, no la excepción).
 
-**El 524 de Cloudflare sigue valiendo**: un corte a los ~100 s no significa que el
-cron no haya corrido — la verdad está en `cron_runs`, que desde la 4C se lee desde
-`/admin/salud` en vez de por SQL. El devengo no corre ese riesgo (segundos, sin
-red); los de email sí el día que sean cientos de envíos, y para eso está
-`MAIL_BATCH_CAP`.
+### Cómo se lee una respuesta
 
-Y **200 / 207 / 401 / 503 significan lo mismo en los cinco**: 207 es "corrió entera
-pero algo falló"; 401 es que el secreto del crontab no coincide con el `.env`; 503
-es que `CRON_SECRET` no está definida en el `.env` del VPS.
+**200 / 207 / 401 / 503 significan lo mismo en los cinco**:
+
+- **HTTP 200** = corrida sin errores. **HTTP 207** = corrió entera pero algún paso
+  falló, y los motivos están en `errors[]` del cuerpo y de `cron_runs.summary`.
+  **207 no es "casi 200": es la única señal de que la red se rompió.**
+- Un `401` significa que el secreto de la cabecera no coincide con `CRON_SECRET`
+  del `.env`; un `503`, que la variable no está definida en el `.env` del servidor.
+
+### Por qué `--max-time 900`, y por qué el minuto 17
+
+> **Por qué `--max-time 900` y no el default.** La **primera** corrida de
+> `applications` arrastra el backlog acumulado desde el despliegue: cada solicitud
+> vencida con suscripción dispara un `cancelPreapproval` contra Mercado Pago, y van
+> **en serie**. Y el paso 2 de `reconcile` recorre **una búsqueda por cada
+> suscripción viva** contra la API de MP, también en serie. Quince minutos es
+> holgado a propósito.
+>
+> Y si aun así se corta por tiempo, **eso no es un fallo**: lo que la corrida
+> alcanzó a hacer quedó hecho y asentado en la auditoría, y la corrida del día
+> siguiente termina el resto. No la relances a mano en bucle.
+
+`reconcile` va de madrugada y no a las 08:05 por dos razones: es el hueco más
+tranquilo y deja cinco horas de margen antes de que corra el mantenimiento de
+solicitudes, que también habla con Mercado Pago. Y al minuto **17, no en punto**:
+la cuota que corta el 429 `local_rate_limited` es **compartida** entre clientes de
+MP (lo dice su propia FAQ), y a las horas redondas se amontonan los crons de todo
+el mundo — las corridas del 24/08 y del 30/08/2026 se comieron 429 con menos de
+diez llamadas. Correr a un minuto "feo" esquiva esa estampida; el reintento con
+jitter de `src/lib/mp/retry.ts` es la otra mitad del mismo arreglo.
 
 ### Las dos escotillas: volver a disparar el devengo y el recordatorio
 
 `accrual` y `reminder` **actúan un solo día del mes**. Si esa corrida se pierde —el
-VPS caído, un hipo de la base—, sin escotilla el devengo recién se recuperaba el
-mes siguiente y el aviso de ese mes no salía nunca. Las dos escotillas viajan
-detrás del **mismo `CRON_SECRET`**: no hay barrera nueva.
-
-```bash
-export S=$(cat /root/.sigev-cron-secret)
-export URL=https://vecinalciudadela.ar/api/cron
-```
+servidor caído, un hipo de la base—, sin escotilla el devengo recién se recuperaba
+el mes siguiente y el aviso de ese mes no salía nunca. Las dos escotillas viajan
+detrás del **mismo `CRON_SECRET`**: no hay barrera nueva. Los comandos están en
+`docs/infra/runbook.md`, 4.7.
 
 **Devengo** — `?force=1` saltea la guarda del día 1; `?upTo=AAAA-MM` elige hasta
 qué mes devengar (opcional: sin él usa el mes vencido).
-
-```bash
-curl -sS -X POST -H "Authorization: Bearer $S" "$URL/accrual?force=1" -w '\nHTTP %{http_code}\n'
-curl -sS -X POST -H "Authorization: Bearer $S" "$URL/accrual?force=1&upTo=2026-09" -w '\nHTTP %{http_code}\n'
-```
 
 - **Qué esperar**: el summary de la corrida con `"forced":true`, y una fila nueva en
   `cron_runs` visible en `/admin/salud` (una corrida forzada **es** una corrida).
 - **Volver a correrlo no duplica nada**: `feesCreated` da 0 la segunda vez.
 - **`upTo` tiene rango**: piso `IMPORT_COVERAGE_FLOOR`, techo el mes vencido. Fuera
-  de rango es **400 con el rango en el cuerpo**, no un 500 ni un silencio. **Hasta
-  el 01/10/2026 todo `upTo` explícito da 400**, porque el piso queda por encima del
-  techo: es correcto, la ventana se abre sola.
+  de rango es **400 con el rango en el cuerpo**, no un 500 ni un silencio.
 - Ojo con las mayúsculas: `?FORCE=1` y `?upto=` **se ignoran en silencio**.
 
 **Recordatorio** — `?force=1` saltea la guarda del último día del mes.
-
-```bash
-curl -sS -X POST -H "Authorization: Bearer $S" "$URL/reminder?force=1" -w '\nHTTP %{http_code}\n'
-```
 
 - **Qué esperar**: el summary con `"forced":true`, y el **texto del correo adaptado
   por calendario**: forzado el mismo último día sale "vence mañana"; forzado
@@ -501,7 +397,26 @@ curl -sS -X POST -H "Authorization: Bearer $S" "$URL/reminder?force=1" -w '\nHTT
 el día civil anterior, así que "forzarlo" sería volver a mandar el resumen de ayer.
 
 En los dos, `?force=` sólo acepta `1` o `true`; cualquier otro valor es un **400**,
-y la validación corre **antes** de tocar la base y antes de abrir el `CronRun`.
+y la validación corre **antes** de tocar la base y antes de abrir el `CronRun`. De
+ahí sale la sonda del runbook: `?force=no` con la cabecera responde 400 si el
+secreto es el correcto y 401 si no, sin correr nada, ningún día.
+
+### Cómo era antes de la mudanza
+
+Hasta la mudanza al usuario `sigev`, las seis líneas estaban en el crontab de
+root. Las cinco tareas llamaban a la app por el dominio, con el secreto leído de
+un archivo de root en la misma línea de comandos, y todas escribían en un solo
+log, sin fecha ni salto de línea. Dos consecuencias de entonces que ya no valen:
+
+- **El 524 de Cloudflare.** El dominio está detrás de Cloudflare, que corta la
+  conexión al origen a los ~100 s y devuelve **524** mientras la corrida sigue del
+  lado del servidor. Un 524 en el log no significaba que no hubiera corrido. Por
+  `127.0.0.1` las tareas ya no pasan por Cloudflare.
+- **Dispararlas desde la PC.** Con `/api/cron/` cerrado en Nginx, una tarea solo
+  se puede disparar desde el servidor.
+
+El texto anterior de esta parte, con sus bloques, está en el historial:
+`git show 2fddbac:docs/11-preparacion-mp-sandbox-turnstile.md`.
 
 ---
 
@@ -587,8 +502,12 @@ producción. Para apuntar al VPS hay que escribir el dominio a propósito, que e
 única forma de que nadie lo haga sin querer — el bloque se copia justo cuando algo
 falló y se lee poco.
 
+En local se corre desde la carpeta del proyecto. En el servidor se corre como el
+usuario `sigev` y desde la carpeta de la app (root no abre el `.env` de
+`/srv/sigev`): primero `sudo -u sigev -H bash -l`, después `cd /srv/sigev/app`, y
+recién entonces se pega el bloque.
+
 ```bash
-cd /root/dev/ciudadela
 URL=${URL:-http://localhost:3000}         # contra el VPS: URL=https://vecinalciudadela.ar
 TYPE=payment                              # o subscription_authorized_payment, o subscription_preapproval
 DATA_ID=PEGAR_ID                          # id del pago, del authorized_payment o del preapproval
@@ -666,7 +585,8 @@ solapa *Modo de prueba* del panel, Parte D— el circuito de la fase 4B corrió 
 **sin disparar nada a mano**: alta web, débito de suscripción, Checkout Pro,
 reembolso y rechazo.
 
-**Cómo se diagnostica** (dos minutos, y evita perder un día):
+**Cómo se diagnostica** (dos minutos, y evita perder un día). Los dos comandos se
+corren como root: el log de accesos de Nginx y `mysql` sin contraseña son suyos.
 
 ```bash
 # 1. ¿Está llegando algo? Un 401 en el access log es entrega OK + firma mal.
@@ -703,8 +623,8 @@ mensaje y causa, con el correo enmascarado. Antes de tenerlo se quemaron tres
 hipótesis equivocadas seguidas; con él, el motivo apareció en la primera línea.
 
 ```bash
-pm2 flush sigev   # el log de PM2 NO se vacía al reiniciar: sin esto se mezcla lo viejo
-pm2 logs sigev --lines 30 --nostream --raw | grep -i "mp:" | tail -3
+sudo -u sigev -H bash -lc 'pm2 flush sigev'   # el log de PM2 NO se vacía al reiniciar: sin esto se mezcla lo viejo
+sudo -u sigev -H bash -lc 'pm2 logs sigev --lines 30 --nostream --raw' | grep -i "mp:" | tail -3
 ```
 
 ### 10. La allowlist tapaba que el SMTP nunca se había probado
@@ -1004,7 +924,7 @@ Medido con el token productivo, sin tocar nada (todo `GET`). Es la base de la sp
 | El JSDoc del SDK es falso | `payment/search/index.d.ts`: "payments belonging to the authenticated collector" |
 | MP factura cargos por operar todos los meses | Cierre el 7, cobro alrededor del 10: el pago ajeno es un evento mensual normal |
 
-Para inspeccionar a mano, desde la carpeta de la app en el VPS (no hay `jq`):
+Para inspeccionar a mano, en el servidor, como el usuario `sigev` y desde la carpeta de la app (`sudo -u sigev -H bash -l` y `cd /srv/sigev/app`; no hay `jq`):
 
 ```bash
 TOKEN=$(grep -E '^MP_ACCESS_TOKEN=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
@@ -1037,7 +957,7 @@ Del `access.log` de Nginx del VPS, mismo día que J.7. Formato de las líneas
   procesa. Las cuatro requests por pago salen de la `notification_url` de la
   preferencia de Checkout Pro (`createPreference`); no hay una configuración de
   IPN aparte en el panel.
-- Cómo mirarlo (ruta por defecto de Nginx; ajustar si el server block usa otra):
+- Cómo mirarlo, como root (ruta por defecto de Nginx; ajustar si el server block usa otra):
 
     grep -h "Feed v2.0" /var/log/nginx/access.log /var/log/nginx/access.log.1 | tail -20
 

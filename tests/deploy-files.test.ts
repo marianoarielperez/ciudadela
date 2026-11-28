@@ -1455,3 +1455,35 @@ describe("docs/infra/runbook.md", () => {
     }
   });
 });
+
+// ───────────────────────────── docs/10 y docs/11 ─────────────────────────────
+
+describe("docs/10 y docs/11: los comandos viejos no quedan para copiar", () => {
+  /** Lo que se puede copiar y pegar de un documento: los bloques con cerco y las líneas con sangría de código. */
+  const copiable = (texto: string) => {
+    const cerco = /^ *```[^\n]*\n([\s\S]*?)^ *```/gm;
+    const cercados = [...texto.matchAll(cerco)].map((m) => m[1]);
+    const sangrados = texto
+      .replace(cerco, "")
+      .split("\n")
+      .filter((linea) => /^ {4}\S/.test(linea));
+    return [...cercados, ...sangrados].join("\n");
+  };
+
+  it.each(["docs/10-runbook-dominio-produccion.md", "docs/11-preparacion-mp-sandbox-turnstile.md"])("%s", (documento) => {
+    const texto = leer(documento);
+    const pegable = copiable(texto);
+
+    // La línea vieja de despliegue, en cualquiera de sus formas.
+    expect(pegable).not.toMatch(/pm2 restart sigev|git pull --ff-only && npm ci|bash deploy\.sh/);
+    // La carpeta vieja, el secreto en la línea de comandos y las tareas llamadas por internet.
+    expect(pegable).not.toContain("/root/dev/ciudadela");
+    expect(pegable).not.toMatch(/Bearer \$\(cat|\/root\/\.sigev-cron-secret|https:\/\/vecinalciudadela\.ar\/api\/cron\//);
+    // Todo pm2 que queda para copiar corre como sigev.
+    for (const linea of pegable.split("\n").filter((una) => /\bpm2\s+\w/.test(una))) {
+      expect(linea, linea.trim()).toContain("sudo -u sigev -H bash -lc '");
+    }
+    // Y dicen dónde están los comandos de hoy.
+    expect(texto).toContain("docs/infra/runbook.md");
+  });
+});
