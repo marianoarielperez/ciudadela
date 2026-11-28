@@ -103,7 +103,7 @@ export function StatusStrip({ current, asociateActivo, collaboratorEnabled, cove
     },
   ];
   return (
-    <ul className="grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+    <ul className="grid list-none gap-3 p-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((item) => (
         <li key={item.label}>
           <Card size="sm" className="relative h-full transition-shadow hover:shadow-md">

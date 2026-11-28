@@ -17,8 +17,9 @@
 // cuatro interruptores quedan deshabilitados: un segundo clic escribiría un
 // segundo asiento de auditoría, y dos primeros `upsert` de la misma clave se
 // pisan.
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { unstable_rethrow } from "next/navigation";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { Lock, Mail } from "lucide-react";
 
 import { FormMessage } from "@/components/admin/form-message";
@@ -47,14 +48,13 @@ type PauseAction = (input: { kind: PausableEmailKind; paused: boolean }) => Prom
 
 /** Llama a la action y devuelve el mensaje de error que hay que mostrar, o `null`.
  *
- *  Tres desenlaces, y sólo el último es el camino feliz:
+ *  Cuatro desenlaces:
  *  - la action DEVUELVE `{ error }` (sesión caída, pedido inválido): se muestra;
- *  - la action TIRA un error que no es de Next (la base no contestó): se dice que
- *    no se guardó, sin el texto crudo;
- *  - la action termina en `redirect(...)`. Llamada desde el cliente, la promesa se
- *    RECHAZA con el error de redirección de Next, y atraparlo acá sin devolverlo
- *    dejaría la pantalla sin navegar al cartel "Envío pausado". `unstable_rethrow`
- *    es la forma documentada de dejarlo pasar. */
+ *  - la action TIRA un error de la base o de red: se dice que no se guardó, sin el
+ *    texto crudo;
+ *  - la action TIRA un error interno de Next que no es una redirección
+ *    (`notFound()`, etc.): `unstable_rethrow` lo deja pasar;
+ *  - la action termina en `redirect(...)`: ver el comentario del `catch`. */
 export async function changeEmailPause(
   action: PauseAction,
   kind: PausableEmailKind,
@@ -64,6 +64,18 @@ export async function changeEmailPause(
     const result = await action({ kind, paused });
     return result?.error ?? null;
   } catch (e) {
+    // La redirección NO se re-lanza, a propósito. Llamada desde el cliente, la
+    // promesa de la action se RECHAZA con un error de redirección marcado
+    // `handled`, pero la navegación ya la disparó el reducer de Next
+    // (server-action-reducer.js, ~241-259). Re-lanzarlo lo manda al
+    // `RedirectBoundary`, cuyo `getDerivedStateFromError` REMONTA el subárbol
+    // (redirect-boundary.js, ~57-67): el formulario de las nueve claves perdería
+    // lo que el operador tenía escrito sin guardar. Un cambio sólo de
+    // `searchParams` no remonta la página (layout-router.js, ~549), así que
+    // tragarlo acá conserva los borradores y la pantalla igual navega al cartel.
+    if (isRedirectError(e)) return null;
+    // Cualquier OTRO error interno de Next (`notFound()`, etc.) sí tiene que
+    // llegar a su frontera.
     unstable_rethrow(e);
     return PAUSE_SAVE_FAILED;
   }
@@ -86,8 +98,12 @@ export function EmailPauseGrid({ rows }: { rows: EmailPauseRow[] }) {
   // título que se vacía a mitad de camino parpadea.
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<{ kind: PausableEmailKind; label: string } | null>(null);
+  // Un ref por interruptor, para devolverle el foco al cerrar el diálogo: sin
+  // `DialogTrigger`, el `triggerRef` de Radix es null y el foco caería al <body>.
+  const switchRefs = useRef<Partial<Record<PausableEmailKind, HTMLButtonElement | null>>>({});
 
   function change(kind: PausableEmailKind, paused: boolean) {
+    if (pending) return;
     setError(null);
     startTransition(async () => {
       const message = await changeEmailPause(setEmailPauseAction, kind, paused);
@@ -96,6 +112,8 @@ export function EmailPauseGrid({ rows }: { rows: EmailPauseRow[] }) {
   }
 
   function toggle(row: EmailPauseRow) {
+    // `aria-disabled` no impide el clic como `disabled`: la guarda es ésta.
+    if (pending) return;
     if (row.paused) {
       // Reanudar: se pregunta antes. Pausar aplica sin preguntar.
       setTarget({ kind: row.kind, label: row.label });
@@ -129,9 +147,10 @@ export function EmailPauseGrid({ rows }: { rows: EmailPauseRow[] }) {
                   aria-checked={!row.paused}
                   aria-label={row.label}
                   aria-describedby={descId}
-                  disabled={pending}
+                  ref={(el) => { switchRefs.current[row.kind] = el; }}
+                  aria-disabled={pending}
                   onClick={() => toggle(row)}
-                  className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
+                  className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-disabled:cursor-wait aria-disabled:opacity-60"
                 >
                   <span
                     aria-hidden
@@ -197,7 +216,15 @@ export function EmailPauseGrid({ rows }: { rows: EmailPauseRow[] }) {
       {/* DialogContent se monta en un portal, FUERA del <form>: nada de lo que
           hay acá abajo viaja con el formulario de las nueve claves. */}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent
+          showCloseButton={false}
+          // El foco inicial queda en "Cancelar" (lo que hace Radix); al cerrar,
+          // vuelve al interruptor del correo, no al <body>.
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (target) switchRefs.current[target.kind]?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{`¿Reanudar "${target?.label ?? ""}"?`}</DialogTitle>
             <DialogDescription>
@@ -211,7 +238,9 @@ export function EmailPauseGrid({ rows }: { rows: EmailPauseRow[] }) {
             <Button
               type="button"
               className="min-h-11"
+              disabled={pending}
               onClick={() => {
+                if (pending) return;
                 setOpen(false);
                 if (target) change(target.kind, false);
               }}

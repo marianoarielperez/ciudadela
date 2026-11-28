@@ -8,10 +8,19 @@
 //  - cada interruptor dice su estado a un lector de pantalla y lleva su nombre;
 //  - los 22 correos que no se pueden pausar figuran, con su motivo y sin interruptor;
 //  - qué pasa con lo que devuelve (o tira) la action, y que el redirect NO se traga.
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { describe, expect, it, vi } from "vitest";
+
+// `useTransition` es lo único de React que se reemplaza, para poder renderizar la
+// grilla "con una llamada en vuelo" sin un DOM: el resto de los hooks es el real.
+const transition = vi.hoisted(() => ({ pending: false }));
+vi.mock("react", async (orig) => ({
+  ...(await orig<typeof import("react")>()),
+  useTransition: () => [transition.pending, (fn: () => void) => { fn(); }] as const,
+}));
 
 // La grilla importa la action, que arrastraría Prisma y la sesión a este test.
 vi.mock("@/app/admin/configuracion/actions", () => ({
@@ -114,6 +123,47 @@ describe("EmailPauseGrid: los cuatro interruptores", () => {
   });
 });
 
+describe("EmailPauseGrid: con una llamada en vuelo", () => {
+  const switchesOf = (html: string) => html.match(/<button[^>]*role="switch"[^>]*>/g) ?? [];
+  const source = readFileSync("src/app/admin/configuracion/email-pause-grid.tsx", "utf8");
+
+  it("los cuatro interruptores quedan aria-disabled=true, y NO `disabled` (que le quitaría el foco al del teclado)", () => {
+    transition.pending = true;
+    try {
+      const switches = switchesOf(grid());
+      expect(switches).toHaveLength(4);
+      for (const s of switches) {
+        expect(s).toContain('aria-disabled="true"');
+        expect(s).not.toMatch(/\sdisabled[\s=>]/);
+      }
+    } finally {
+      transition.pending = false;
+    }
+  });
+
+  it("sin llamada en vuelo, ninguno está deshabilitado", () => {
+    for (const s of switchesOf(grid())) expect(s).toContain('aria-disabled="false"');
+  });
+
+  // El clic de un `aria-disabled` SÍ llega al handler: la guarda tiene que estar
+  // en el código. No hay DOM para clickear, así que se fija de fuente (mismo
+  // criterio que tests/section-tabs.test.ts).
+  it("de fuente: el clic y el cambio no hacen nada mientras corre una llamada, y 'Reanudar' va deshabilitado", () => {
+    expect(source).toMatch(/function toggle\(row: EmailPauseRow\) \{[^}]*?if \(pending\) return;/);
+    expect(source).toMatch(/function change\([^)]*\) \{\s*if \(pending\) return;/);
+    expect(source).toMatch(/<Button[^>]*type="button"[^>]*disabled=\{pending\}/);
+  });
+
+  it("de fuente: al cerrar el diálogo el foco vuelve al interruptor del correo, y el inicial queda en Cancelar", () => {
+    expect(source).toContain("onCloseAutoFocus");
+    expect(source).toContain("switchRefs.current[target.kind]?.focus()");
+    // Radix pone el foco inicial en el primer control del contenido: "Cancelar"
+    // tiene que seguir siendo el primero y no llevar `autoFocus` en otro lado.
+    expect(source).not.toContain("autoFocus");
+    expect(source.indexOf(">Cancelar<")).toBeLessThan(source.search(/Reanudar\s*<\/Button>/));
+  });
+});
+
 describe("EmailPauseGrid: los que siempre están activos", () => {
   const html = grid();
   const total = ALWAYS_ON_EMAIL_GROUPS.reduce((n, g) => n + g.emails.length, 0);
@@ -199,7 +249,10 @@ describe("changeEmailPause", () => {
     expect(PAUSE_SAVE_FAILED).toBe("No se pudo guardar el cambio. Probá de nuevo.");
   });
 
-  it("el redirect de la action NO se traga: el error de Next sale intacto", async () => {
+  // El redirect es el camino FELIZ de esta action: Next ya navega solo, y
+  // re-lanzar el error de redirección remontaría el formulario de las nueve claves
+  // y le borraría al operador lo que tenía escrito sin guardar.
+  it("el redirect de la action NO se re-lanza ni deja ningún error en pantalla", async () => {
     let redirectError: unknown;
     try {
       redirect("/admin/configuracion?tab=avisos&correo=pausado");
@@ -208,7 +261,27 @@ describe("changeEmailPause", () => {
     }
     expect(redirectError).toBeInstanceOf(Error);
     const action = vi.fn(async () => { throw redirectError; });
-    await expect(changeEmailPause(action, "board_digest", true)).rejects.toBe(redirectError);
+    await expect(changeEmailPause(action, "board_digest", true)).resolves.toBeNull();
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it("un error de la base no es un redirect: dice que no se guardó", async () => {
+    const action = vi.fn(async () => { throw new Error("Can't reach database server"); });
+    await expect(changeEmailPause(action, "report_board_alert", false)).resolves.toBe(
+      "No se pudo guardar el cambio. Probá de nuevo.",
+    );
+  });
+
+  it("otro error interno de Next (notFound) sí se re-lanza: le toca a su frontera", async () => {
+    let notFoundError: unknown;
+    try {
+      notFound();
+    } catch (e) {
+      notFoundError = e;
+    }
+    expect(notFoundError).toBeInstanceOf(Error);
+    const action = vi.fn(async () => { throw notFoundError; });
+    await expect(changeEmailPause(action, "board_digest", true)).rejects.toBe(notFoundError);
   });
 });
 
@@ -246,7 +319,27 @@ describe("la tarjeta «Correos pausados» de la tira de estado", () => {
   it("son seis tarjetas y la tira no pasa de tres columnas (seis en fila cortan las etiquetas)", () => {
     const html = strip(2);
     expect(html.match(/<li>/g)).toHaveLength(6);
+    expect(html).toContain("sm:grid-cols-2");
     expect(html).toContain("lg:grid-cols-3");
     expect(html).not.toMatch(/xl:grid-cols-\d/);
+  });
+});
+
+describe("la tira de estado a ancho de teléfono", () => {
+  // Sin plantilla de columnas por debajo de `sm`, la pista implícita toma el
+  // max-content de la tarjeta de la cuota y la página scrollea de costado (medido
+  // a 390 px). `grid-cols-1` es `minmax(0, 1fr)`: la tarjeta se achica y el valor
+  // se trunca, que es para lo que está el `truncate`.
+  it("tiene una sola columna base, que no se ensancha con su contenido", () => {
+    const html = renderToStaticMarkup(
+      createElement(StatusStrip, {
+        current: null, asociateActivo: true, collaboratorEnabled: false,
+        coverage: [], digestCount: 0, pausedEmailCount: 0,
+      }),
+    );
+    const ul = html.match(/<ul class="([^"]*)"/)?.[1] ?? "";
+    expect(ul.split(" ")).toContain("grid-cols-1");
+    expect(ul).toContain("sm:grid-cols-2");
+    expect(ul).toContain("lg:grid-cols-3");
   });
 });
