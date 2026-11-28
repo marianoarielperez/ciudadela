@@ -39,7 +39,7 @@ Al despachar un subagente se pasan los dos parámetros: `model` (`sonnet`, `opus
 
      No hay CI: esta verificación es la única red.
 7. **Unir, subir y desplegar.** Unir la rama a `main` y hacer push.
-   **Freno 2: antes de tocar el VPS** (se levanta cuando termine la fase D de la mudanza al usuario `sigev`: ver "Despliegue sin esperar a Mariano" más abajo; hasta entonces vale entero), mostrarle a Mariano los comandos exactos que se van a correr, si hay migración de la base y si algo toca una parte compartida del servidor. Con el OK, desplegar según `docs/infra/runbook.md` (4.1):
+   **Freno 2: antes de tocar el VPS** (levantado desde el 28/11/2026, cuando la fase D de la mudanza al usuario `sigev` terminó en `Listo:`: ver "Despliegue sin esperar a Mariano" más abajo), mostrarle a Mariano los comandos exactos que se van a correr, si hay migración de la base y si algo toca una parte compartida del servidor. Con el OK, desplegar según `docs/infra/runbook.md` (4.1):
    - los comandos se **copian del runbook**, nunca se escriben de memoria;
    - foto del estado antes y después (`C:\git\vps-contabo\scripts\foto-estado.sh`, con `ssh vps-ciudadela`): cualquier diferencia que no sea de SIGeV, frenar y avisar;
    - backup antes, **siempre**, aunque no haya migración: `/etc/sigev/backup-predeploy.sh`, y comprobar que escribió la ruta de su archivo;
@@ -71,7 +71,7 @@ El turno de código lo da siempre la coordinadora: al terminar el despliegue, la
 
 ## El servidor es compartido
 
-Desde el corte de la mudanza (fase B; hasta entonces SIGeV sigue en el PM2 de root, ver "Prioridad actual" de `CLAUDE.md`) SIGeV corre como un usuario propio, `sigev`, con su carpeta (`/srv/sigev`), su PM2 (`pm2-sigev`) y su crontab: un despliegue de SIGeV ya no toca nada ajeno. Lo que **sigue siendo compartido** con otros sistemas:
+Desde el corte de la mudanza (fase B, 28/11/2026) SIGeV corre como un usuario propio, `sigev`, con su carpeta (`/srv/sigev`), su PM2 (`pm2-sigev`) y su crontab: un despliegue de SIGeV ya no toca nada ajeno. Lo que **sigue siendo compartido** con otros sistemas:
 
 - la MariaDB, que tiene también las bases de CB Infra y de sir;
 - Nginx: una recarga es para todos los sitios del servidor;

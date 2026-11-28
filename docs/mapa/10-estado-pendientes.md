@@ -2,7 +2,7 @@
 
 Fuentes: `git log` (855 commits), `git branch`, `git status`, `docs/07-plan-de-etapas.md`, `CLAUDE.md` ("Prioridad actual"), `docs/10`, `docs/11`, `docs/manuales/HALLAZGOS-2026-09-11.md`.
 **Todo tiene fecha tope 12/09/2026; hoy es 27/11/2026.** Lo que figura como "pendiente en producción" puede haberse hecho después sin que quede en el repo: preguntar a Mariano antes de darlo por abierto. Lo que digo de producción sale de los docs (no puedo ver el VPS).
-`main` = `origin/main` = `09f8560` en las referencias locales (sin `git fetch`: puede haber algo más en GitHub).
+`main` = `origin/main` = `d449b24` (28/11/2026), lo que corre en producción.
 
 ## 1. Módulos: estado según docs y log
 
@@ -24,13 +24,15 @@ Fuentes: `git log` (855 commits), `git branch`, `git status`, `docs/07-plan-de-e
 | Pestañas "Carpeta", nav móvil de `/mi` | mergeadas 02/09 | `e9355fe`, `7f5fd62` en main |
 | Mejoras visuales (home/admin, actividades, ubicación, configuración, salud, actas, padrón electoral), documentos institucionales, usuarios-roles, invitación por correo, paso DNI, admisión ASOCIATE (+ bloqueo por email) | mergeadas 27/08-01/09 | merges `faabbf8`, `a1a10ea`, `69aab91`, `d9416ad`, `504f682`, `d55e70b`, `039e882`, `3fe0623`, `f3ad0ee`, `5952027`, `69c6c56`, `d66180d`, `6a46f5d`, `01ca214`, `bed3d48` (retry 429 + cron 03:17) |
 | Serie de manuales Word (T1-T7, M1-M3, R1-R2) | mergeada en ff 12/09 | `4372ff2` |
+| Mudanza de SIGeV a un usuario propio (`sigev`, PM2 y crontab propios, `deploy/`, `docs/infra/runbook.md`) | hecha y desplegada el 28/11/2026 (fases 0 y A a G; corte de 8 segundos a las 12:18); falta la fase H, el retiro de lo viejo de root, desde el 05/12/2026 | `d449b24`; bitácora del kit (`C:\git\vps-contabo\bitacora.md`) |
 
-No existe módulo posterior al 12/09 en el log: el árbol está congelado desde esa fecha.
+Después del 12/09 no hay ningún módulo nuevo: lo único que entró a `main` es el mapa, el proceso de trabajo y la mudanza (27 y 28/11, hasta `d449b24`).
 
 ## 2. Lo prometido y no hecho (abierto según los docs)
 
 **Operativo / verificación en producción (confirmar si ya se hizo)**
-1. `scripts/fix-withdrawal-reasons.ts --apply` en el VPS (pendiente de la 6A: docs/07:1172, docs/10:831 "pendiente hace semanas"). T3 (`docs/manuales/tecnica/T3-instalacion-despliegue-operacion.md:852`) lo describe: primero en seco, después `--apply`.
+0. **Mudanza al usuario `sigev` (28/11/2026), lo que queda:** la fase H (retiro de lo viejo de root) desde el 05/12/2026, con el OK de Mariano y sus condiciones (`docs/infra/runbook.md`, sección 3, fase H); hasta entonces nadie hace `git pull` ni despliega en `/root/dev/ciudadela`. Mirar los logs de las primeras corridas con la estructura nueva (`/srv/sigev/logs/cron-<tarea>.log`): las diarias del 29/11, el recordatorio del 30/11 a las 10:00 y el devengo del 01/12 a las 00:30, y el `[backup] OK` de las 04:00 del 29/11 en `/var/log/sigev-backup.log`. Que Mariano mire en Cloudflare si `sigev.redaccion.ar` tiene un registro DNS propio. Para una tarea aparte: el comentario de `src/app/api/cron/digest/route.ts:8` todavía nombra `/var/log/sigev-cron.log`, y el `pgrep` del despliegue en curso (runbook 4.1) ve también los despliegues de drmartin.
+1. `scripts/fix-withdrawal-reasons.ts --apply` en el VPS, corrido como `sigev` (`docs/infra/runbook.md`, 4.10; pendiente de la 6A: docs/07:1172, docs/10:831 "pendiente hace semanas"). T3 (`docs/manuales/tecnica/T3-instalacion-despliegue-operacion.md:852`) lo describe: primero en seco, después `--apply`.
 2. Débito del socio 14 del 10/09 "tiene que entrar solo" (CLAUDE.md, "Verificación real pendiente de la 4B"); CA 13 de docs/07:195 sigue en ⏳ ("suscripciones vinculadas y débito del 10/09 registrado"). Memoria: webhooks de MP llegan tarde o no llegan (ABIERTO); docs/07:~490 anota "el webhook que no llegó para uno de los dos débitos del 10/09".
 3. IPN vieja: tras el deploy, `grep -h "Feed v2.0" /var/log/nginx/access.log | tail -5` debe mostrar 200 y MP dejar de reintentar las de agosto (docs/07:~519; memoria: "falta ver el primer reintento con 200").
 4. Pagos ajenos (`docs/10` §4.11): descartar la fila de $94,88 del 10/09 en la bandeja y verificar `paymentsForeign` en la corrida siguiente a la factura mensual de MP (alrededor del 10).

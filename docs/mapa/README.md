@@ -1,6 +1,6 @@
 # Mapa del código
 
-Relevado el 27/11/2026 sobre `main` en el commit `09f8560` (el mismo que corre en producción), por nueve agentes que leyeron el código por áreas. Sirve para que una sesión nueva no tenga que escanear todo de cero.
+Relevado el 27/11/2026 sobre `main` en el commit `09f8560` (el que corría en producción ese día; desde el 28/11/2026 corre `d449b24`), por nueve agentes que leyeron el código por áreas. Sirve para que una sesión nueva no tenga que escanear todo de cero.
 
 **Cómo usarlo.** Leé este archivo y los mapas de las áreas que toca tu feature. Después escaneá a fondo esa zona y todo lo que cambió desde el commit de la tabla (`git log <commit>..origin/main --stat`): el mapa orienta, el código manda. Al terminar tu feature, actualizá los mapas que tocaste y la tabla con el commit nuevo.
 
@@ -13,11 +13,11 @@ Relevado el 27/11/2026 sobre `main` en el commit `09f8560` (el mismo que corre e
 | [3-asociate-altas.md](3-asociate-altas.md) | El wizard ASOCIATE, `src/lib/applications`, calles, la pestaña Altas de `/admin/solicitudes`, documentos personales de las altas | `09f8560` |
 | [4-socios-actas-padron.md](4-socios-actas-padron.md) | `src/lib/members`, `/admin/socios` (Padrón, Libros, Histórico, ficha), actas y `MinutePicker`, padrón electoral, solicitudes de socios vistas por el admin, scripts de importación | `09f8560` |
 | [5-tesoreria.md](5-tesoreria.md) | `src/lib/treasury` entero: cuotas, el único escritor de cobros, recibos, exenciones, reparto de la bandeja, `/admin/tesoreria`, rutas de recibos | `09f8560` |
-| [6-mercadopago-crons-correo.md](6-mercadopago-crons-correo.md) | `src/lib/mp` (gateway, webhook, procesador, `resolve.ts`, conciliación, suscripciones), los cinco crons, `src/lib/email` | `09f8560` |
+| [6-mercadopago-crons-correo.md](6-mercadopago-crons-correo.md) | `src/lib/mp` (gateway, webhook, procesador, `resolve.ts`, conciliación, suscripciones), los cinco crons, `src/lib/email` | `d449b24` |
 | [7-panel-socio.md](7-panel-socio.md) | `src/app/mi`, `src/lib/mi`, `/api/mi`, pago desde `/mi`, débito autogestionado, solicitudes del socio, datos y email | `09f8560` |
 | [8-reempadronamiento-reportes.md](8-reempadronamiento-reportes.md) | Parte A: re-empadronamiento, cartelera, días hábiles, cierre del libro. Parte B: Reportes (wizards, bandeja, archivos, PDF, mapa, purga) | `09f8560` |
-| [9-datos-infra-pruebas.md](9-datos-infra-pruebas.md) | `prisma` (37 modelos, 24 migraciones, seed), variables de entorno, scripts, Docker local, cómo están armadas las pruebas, `deploy/` y la receta de despliegue, manuales Word | `09f8560` |
-| [10-estado-pendientes.md](10-estado-pendientes.md) | Qué está cerrado y desplegado, pendientes operativos, ramas viejas, y dónde los docs se contradicen con el log | `09f8560` |
+| [9-datos-infra-pruebas.md](9-datos-infra-pruebas.md) | `prisma` (37 modelos, 24 migraciones, seed), variables de entorno, scripts, Docker local, cómo están armadas las pruebas, `deploy/` y la receta de despliegue, manuales Word | `d449b24` |
+| [10-estado-pendientes.md](10-estado-pendientes.md) | Qué está cerrado y desplegado, pendientes operativos, ramas viejas, y dónde los docs se contradicen con el log | `d449b24` |
 
 ## Lo que hay que saber antes de tocar cualquier cosa
 

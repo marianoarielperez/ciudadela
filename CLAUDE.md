@@ -758,10 +758,10 @@ a la línea de base. El detalle está en `docs/07` y los informes en
 `.superpowers/sdd/simulacro/`. Sigue en pie el pendiente operativo de la 6A: correr
 `scripts/fix-withdrawal-reasons.ts` en el VPS.
 
-**Estado comprobado el 27/11/2026:** `main` y producción están en el mismo commit
-(`09f8560`), con las 24 migraciones aplicadas. Todo lo que este apartado nombra, salvo
-la mudanza, más abajo, está mergeado y desplegado, también lo que más abajo se describe
-por su rama de origen.
+**Estado comprobado el 28/11/2026:** producción corre el commit `d449b24`, desplegado
+ese día con `deploy/scripts/deploy.sh`, con las 24 migraciones aplicadas; `main` lleva
+encima solo commits de documentación. Todo lo que este apartado nombra está mergeado y
+desplegado, también lo que más abajo se describe por su rama de origen.
 
 La **exención de cuota (Art. 7 inc. a.4) está CERRADA, MERGEADA y DESPLEGADA**
 (27/08/2026, merge `a609979`): cinco tareas —el dominio con su
@@ -792,22 +792,30 @@ corrida que crea filas es la del 01/10/2026 (septiembre). Desde la mudanza su l�
 en el crontab del usuario `sigev` (`deploy/cron/sigev.crontab`). Procedimiento y
 escotilla: `docs/infra/runbook.md`, 4.7, y `docs/11` Parte H.
 
-La **mudanza de SIGeV a un usuario propio** (spec `2026-11-27-mudanza-sigev-design.md`)
-tiene mergeado todo lo del repo: `deploy/` (la configuración de PM2, el crontab, el script
-de despliegue, los dos scripts de backup y el archivo de Nginx), `docs/infra/runbook.md`
-y `tests/deploy-files.test.ts`. Es lo único de este apartado que no está desplegado.
-**Qué fases del servidor (0 y de la A a la H) están hechas lo dice la bitácora del kit
-(`C:\git\vps-contabo\bitacora.md`), donde se anotan al hacerlas; este párrafo se actualiza
-al cerrar la mudanza.** Hasta que el corte (fase B) esté anotado en la bitácora,
-producción sigue en el PM2 de root, la sección 4 del runbook todavía no rige, y lo que
-este archivo y `docs/proceso-de-trabajo.md` dicen del usuario `sigev` es cómo va a quedar.
-Hasta que la fase D esté anotada en la bitácora con su `Listo:`, no rige "Despliegue sin
-esperar a Mariano": vale el freno 2, y ninguna sesión une ni despliega nada fuera de la
-mudanza (que sigue sus propias reglas: runbook, sección 3). Y desde la unión a `main`,
-pase lo que pase con la mudanza, nadie corre `git pull` ni despliega en
-`/root/dev/ciudadela`: `main` ya no tiene `deploy.sh` ni `scripts/backup.sh`, y traerlos
-ahí borraría el script que el crontab de root corre a las 04:00 hasta la fase E (spec
-§13.9).
+La **mudanza de SIGeV a un usuario propio está HECHA** (spec
+`2026-11-27-mudanza-sigev-design.md`; fases 0 y de la A a la G, el 28/11/2026, anotadas
+en la bitácora del kit, `C:\git\vps-contabo\bitacora.md`). El corte fue a las 12:18 y
+duró 8 segundos. Desde ese día SIGeV corre como el usuario `sigev`, en `/srv/sigev/app`,
+con su PM2 (`pm2-sigev`), solo en `127.0.0.1:3006`, y ya no está en el PM2 de root. El
+primer despliegue con `deploy/scripts/deploy.sh` terminó en `Listo:` ese mismo día:
+**desde entonces rigen la sección 4 de `docs/infra/runbook.md` y "Despliegue sin esperar
+a Mariano"** (`docs/proceso-de-trabajo.md`). La regla 1 de `VPS.md` todavía no nombra
+esta excepción: lo decide Mariano (bitácora del kit, 28/11/2026, 16:10). Las cinco tareas programadas están en el
+crontab de `sigev` y llaman a la app por `127.0.0.1`; el crontab de root tiene una sola
+línea, el backup de las 04:00 desde `/etc/sigev/backup.sh`, que sigue volcando también
+las bases de CB Infra y de sir. Desde internet `/api/cron/` devuelve 404, y
+`sigev.redaccion.ar` está dado de baja en Nginx.
+**Lo que queda: la fase H, el retiro de lo viejo de root, desde el 05/12/2026 después del
+backup de las 04:00**, con el sí de Mariano en el momento sobre la lista exacta y todas
+sus condiciones (runbook, sección 3, fase H): siete backups nocturnos seguidos con
+`[backup] OK` y el script nuevo (del 29/11 al 05/12); el recordatorio del 30/11 y el
+devengo del 01/12 comprobados en su log y en `/admin/salud` con `forced` en no; y Mariano
+confirmó que tiene las credenciales del `.env` en su gestor de contraseñas. **Nadie corre
+`git pull`, despliega, compila ni borra nada en `/root/dev/ciudadela`**: hasta la fase H
+esa carpeta, detenida en `09f8560`, es la vuelta atrás al SIGeV viejo (runbook 3.11; toca
+el PM2 de root, así que solo con el OK de Mariano; spec §5.3 y §13.9), y la fase H la
+borra. La fase H pasó cuando la bitácora del kit tiene su entrada de fase H TERMINADA y
+este párrafo deja de nombrarla (Tarea 24, paso 7).
 
 Verificación real pendiente de la 4B: el **débito del socio 14 del 10/09/2026** tiene
 que entrar solo. (`GET /v1/payments/search` **sí indexa en producción** — quedó
