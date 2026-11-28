@@ -3,7 +3,7 @@ title: Manual del operador
 subtitle: El panel de administración para la Comisión Directiva
 series: Manual de usuario
 docx: SIGeV-M1-Manual-del-operador
-version: 1.1
+version: 1.2
 date: 28/11/2026
 ---
 
@@ -962,7 +962,7 @@ panel.
 colaborador, feriados cargados, destinatarios del resumen y **correos pausados**— y cinco
 pestañas. La tarjeta de correos dice "2 de 4" cuando están pausados los dos recordatorios (el
 estado de fábrica) y "Ninguno" cuando no hay ninguno pausado; nunca se pinta en ámbar, porque
-pausar es una decisión, no una rotura. Hace clic y lleva a Avisos.
+pausar es una decisión, no una rotura. Un clic lleva a Avisos.
 
 | Pestaña | Qué se configura | Efecto |
 |---|---|---|

@@ -3,8 +3,8 @@ title: Guía del vecino
 subtitle: El sitio, asociarse, re-empadronarse y presentar un reporte
 series: Manual de usuario
 docx: SIGeV-M3-Guia-del-vecino
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Antes de empezar
@@ -210,12 +210,13 @@ cuenta cuelga de la ficha de socio, y antes del acta esa ficha todavía no exist
 
 El enlace para volver lo pedís desde el paso 1 con tu DNI: si hay una solicitud en trámite con ese
 documento, la pantalla te lo reenvía al correo que dejaste, y esa dirección nunca se muestra, por si
-quien tipea el DNI no sos vos. También llega con el recordatorio de pago a los 3 días. Al abrirlo
+quien tipea el DNI no sos vos. También llega con el recordatorio de pago a los 3 días, si la vecinal lo tiene activado. Al abrirlo
 caés en el paso donde lo dejaste, o en la pantalla de estado si ya lo enviaste.
 
 Dos plazos: si empezaste y no completás, a los **7 días** la solicitud vence —podés empezar otra—;
-y si quedó esperando el pago, a los **3 días** llega un recordatorio, una sola vez. Las solicitudes
-que ya están en manos de la Comisión no vencen.
+y si quedó esperando el pago, a los **3 días** puede llegar un recordatorio, una sola vez: sale solo
+si la vecinal tiene activado ese aviso, y no se puede dar por seguro. Las solicitudes que ya están en
+manos de la Comisión no vencen.
 
 ## Si el sistema no te deja seguir
 

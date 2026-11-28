@@ -3,8 +3,8 @@ title: Módulos de dominio
 subtitle: Solicitudes, socios, re-empadronamiento, reportes, actas y contenido
 series: Serie técnica — Documento 6 de 7
 docx: SIGeV-T6-Modulos-de-dominio
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -130,7 +130,10 @@ mirar el panel de Mercado Pago.
 ## 1.5 Vencimientos y cron de mantenimiento
 
 El cron de solicitudes corre todos los días con dos tareas. El recordatorio de pago sale a
-los tres días de haber quedado esperando el pago, una sola vez; el vencimiento cae a los
+los tres días de haber quedado esperando el pago, una sola vez, **si ese correo no está
+pausado**: es uno de los cuatro que el superadmin puede pausar en Configuración → Avisos y
+**nace pausado** (la corrida cuenta `paused` y la solicitud queda sin marcar, así que si se
+reanuda mientras sigue en su ventana de 3 a 7 días el recordatorio le sale); el vencimiento cae a los
 siete días y sólo sobre los dos estados donde la pelota la tiene el vecino. Los otros dos
 estados vivos no vencen nunca: ahí la espera es de la Comisión y no se le puede caer al
 vecino una solicitud por una demora que no es suya. El vencimiento manda a cancelar la

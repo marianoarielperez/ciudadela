@@ -7,7 +7,7 @@
 //    sumar ningún control con `name` ni ningún botón que envíe el formulario;
 //  - cada interruptor dice su estado a un lector de pantalla y lleva su nombre;
 //  - los 22 correos que no se pueden pausar figuran, con su motivo y sin interruptor;
-//  - qué pasa con lo que devuelve (o tira) la action, y que el redirect NO se traga.
+//  - qué pasa con lo que devuelve (o tira) la action, y que el redirect SÍ se traga (Next ya navegó y relanzarlo remonta el formulario).
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

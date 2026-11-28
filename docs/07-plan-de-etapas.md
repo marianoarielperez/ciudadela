@@ -1425,7 +1425,9 @@ en `/admin/configuracion`** → **las cinco tareas programadas en el crontab de 
 el backup en el de root** (`docs/infra/runbook.md`, 4.7 y 4.8: `accrual` 00:30,
 `reconcile` 03:17, backup 04:00, `digest` 07:30, `applications` 08:05 y `reminder`
 10:00) → **`digest_recipients` cargada** en
-`/admin/configuracion`, o el resumen diario no se le manda a nadie → activar
+`/admin/configuracion`, o el resumen diario no se le manda a nadie → **reanudar (o
+decidir) los dos recordatorios en Configuración → Avisos**: el de vencimiento de cuota y
+el de pago a solicitudes nacen pausados, y Salud no lo va a recordar → activar
 `asociate_activo` → **prender `colaborador_habilitado`** en `/admin/configuracion`
 (la categoría colaborador es de la reforma; hasta ahí el sitio corre con la rama de
 otro barrio deshabilitada, spec 2026-09-02) → **actualizar la descripción del

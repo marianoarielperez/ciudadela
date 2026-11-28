@@ -3,8 +3,8 @@ title: Manual del socio
 subtitle: Mi cuenta: pagar, adherir el débito, tus datos y tus solicitudes
 series: Manual de usuario
 docx: SIGeV-M2-Manual-del-socio
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Antes de empezar
@@ -432,7 +432,7 @@ entre.
 | Recibo {N} | Cada pago aplicado, con el PDF adjunto |
 | Tu link para pagar la cuota | La vecinal te genera un enlace de pago desde la sede |
 | No pudimos cobrar tu cuota | Mercado Pago intentó cobrar y no pudo |
-| Tu cuota de {mes} vence mañana / venció y quedó impaga | Recordatorio mensual de la cuota |
+| Tu cuota de {mes} vence mañana / venció y quedó impaga | Recordatorio mensual de la cuota (solo si la vecinal tiene activado ese aviso) |
 | Tu solicitud de … fue aceptada / fue rechazada | La Comisión resolvió tu baja o tu cambio de categoría |
 | Correos del re-empadronamiento y de tus reportes | Cuando hay novedades de esos trámites |
 

@@ -282,7 +282,7 @@ sus propios mensajes ni su propio estado vacío**: usa estos componentes.
   en un solo lugar y cubre los doce call-sites de golpe. Y un bloqueo por
   `EMAIL_ALLOWLIST` **NO es un fallo**: es el entorno de prueba andando. Si contara,
   en un entorno con la allowlist puesta una sola corrida dejaría ~160 filas rojas y
-  la pantalla de salud nacería inservible. (En producción, los contadores de producción muestran que no bloquea nada desde al menos el 30/09/2026 (deducido de las corridas; el `.env` no se leyó).)
+  la pantalla de salud nacería inservible. Los contadores de producción muestran que ahí no bloquea nada desde al menos el 30/09/2026, según se deduce de las corridas (el `.env` no se leyó).
 - **El tope de correos es un presupuesto INYECTADO por corrida** (`MailBudget`), no
   un contador de módulo: el procesador del webhook es un singleton de proceso y un
   contador global lo habría dejado mudo después de 50 correos hasta el próximo

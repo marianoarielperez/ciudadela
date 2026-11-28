@@ -3,7 +3,7 @@ title: Tesorería y Mercado Pago
 subtitle: Cuotas, cobros, recibos, webhook y conciliación
 series: Serie técnica — Documento 5 de 7
 docx: SIGeV-T5-Tesoreria-y-mercadopago
-version: 1.2
+version: 1.3
 date: 28/11/2026
 ---
 
@@ -723,7 +723,7 @@ es lo que la dejaría en 207 y pintaría de rojo la pantalla de salud por algo q
 eligió. **La dedupe no se tocó**, y no hace falta: se deduplica contra las filas de
 `notifications`, y un correo pausado no deja ninguna. Por eso, después de reanudar,
 `?force=1` manda el aviso del período aunque la corrida del día ya haya pasado; sin forzar,
-el aviso de ese mes no sale hasta el último día del mes siguiente. Es el único archivo de
+el aviso de ese mes no sale nunca: la corrida automática siguiente nombra el período siguiente. Es el único archivo de
 `src/lib/treasury` que tocó la pausa.
 
 Las cuotas atrasadas que el correo menciona se cuentan con los períodos **anteriores** al

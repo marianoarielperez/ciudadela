@@ -3,7 +3,7 @@ title: Instalación, despliegue y operación
 subtitle: Entorno local, producción, crons, backups y diagnóstico
 series: Serie técnica — Documento 3 de 7
 docx: SIGeV-T3-Instalacion-despliegue-operacion
-version: 1.2
+version: 1.3
 date: 28/11/2026
 ---
 
@@ -974,17 +974,20 @@ corridas; el archivo de entorno no se leyó).
 
 1. **Confirmar que `EMAIL_ALLOWLIST` esté borrada** del archivo de entorno del servidor
    (`docs/infra/runbook.md`, 4.6); si no lo está, borrarla y volver a desplegar. Definida,
-   ningún correo sale fuera de la lista, y eso incluye recordatorios y el resumen diario.
-   Ojo con el orden: **los dos recordatorios nacen pausados**, así que lo que decide cuándo
-   empiezan a salir es Configuración → Avisos, no esta variable.
+   ningún correo sale fuera de la lista, y pesa también sobre los recordatorios y el resumen
+   diario.
 2. **Cargar `digest_recipients`** en Configuración → Avisos con la dirección de la Comisión.
    Vacío significa que el resumen no se manda a nadie y la corrida igual cierra en verde.
-3. **Prender `colaborador_habilitado`** el día que la Inspección General de Justicia
+3. **Reanudar, o decidir dejar pausados, los dos recordatorios** (el de vencimiento de cuota y
+   el de pago a solicitudes) en Configuración → Avisos. **Nacen pausados** y la pantalla de
+   salud es neutra con la pausa por diseño: nada va a avisar que siguen sin salir. Reanudar
+   pide confirmación y no manda lo que no salió mientras estuvieron pausados.
+4. **Prender `colaborador_habilitado`** el día que la Inspección General de Justicia
    oficialice el estatuto reformado. Hasta entonces, apagada.
-4. Verificar que el archivo de entorno del servidor no pida las cuentas de prueba, con la
+5. Verificar que el archivo de entorno del servidor no pida las cuentas de prueba, con la
    comprobación de `docs/infra/runbook.md`, 4.6: no debe aparecer el opt-in, y a lo sumo la
    otra variable en falso (`docs/10` §4.0).
-5. Correr la verificación post-despliegue del capítulo 5.3.
+6. Correr la verificación post-despliegue del capítulo 5.3.
 
 ## Dónde está en el código
 
