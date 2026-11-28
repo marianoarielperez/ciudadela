@@ -158,13 +158,13 @@
   <header class="top">
     <span class="eyebrow">Maqueta · spec 2026-11-28 · datos inventados</span>
     <h1>Pausa de correos por tipo</h1>
-    <p>Cómo quedan Configuración → Avisos, Salud, la ficha del socio y los carteles de los botones. Los interruptores de la primera pantalla funcionan: probá pausar y reanudar.</p>
+    <p>Cómo quedan Configuración → Avisos y Salud. Se pueden pausar cuatro correos; el resto queda siempre activo. Los interruptores de la primera pantalla funcionan: probá pausar y reanudar.</p>
   </header>
 
   <section class="screen" aria-labelledby="s1">
     <span class="eyebrow">Configuración → Avisos</span>
     <h2 id="s1">La grilla de correos</h2>
-    <p>Así nace al desplegar: los cuatro de cobranza pausados de fábrica, el resto activo. La tarjeta punteada de la tira de estado es nueva.</p>
+    <p>Así nace al desplegar: los dos recordatorios pausados de fábrica, el resumen y la alerta a la Comisión activos. La tarjeta punteada de la tira de estado es nueva.</p>
     <div class="frame">
       <h3 class="page-title">Configuración</h3>
       <div class="msg success" id="flash" hidden></div>
@@ -174,7 +174,7 @@
         <li class="tile"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/></svg></span><div><small>Socio colaborador</small><b>Deshabilitado</b></div></li>
         <li class="tile"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg></span><div><small>Feriados cargados</small><b>2026 (16) · 2027 (16)</b></div></li>
         <li class="tile"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><div><small>Resumen diario</small><b>3 destinatarios</b></div></li>
-        <li class="tile is-new"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6v12M15 6v12"/><circle cx="12" cy="12" r="9"/></svg></span><div><small>Correos pausados</small><b id="tile-count">4 de 13</b></div></li>
+        <li class="tile is-new"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6v12M15 6v12"/><circle cx="12" cy="12" r="9"/></svg></span><div><small>Correos pausados</small><b id="tile-count">2 de 4</b></div></li>
       </ul>
       <div class="tabs" role="presentation">
         <span class="tab">Sitio público</span><span class="tab">ASOCIATE</span><span class="tab active">Avisos</span><span class="tab">Tesorería</span><span class="tab">Feriados</span>
@@ -184,14 +184,17 @@
         <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span>
         <div>
           <h3>Correos que manda el sistema</h3>
-          <p>Un correo pausado no sale por ningún camino, tampoco desde un botón, y no se manda después al reanudar. Cada uno que no sale queda anotado en la ficha de la persona. El cambio aplica al instante.</p>
+          <p>Un correo pausado no sale y no se manda después al reanudar. Cuántos no salieron lo dice cada tarea en Salud. El cambio aplica al instante.</p>
         </div>
       </div>
 
       <div class="card" id="grid"></div>
 
       <details class="card">
-        <summary>Siempre activos (13)</summary>
+        <summary>Siempre activos (22)</summary>
+        <p class="group-title">Comprobantes y avisos a vecinos y socios</p>
+        <p class="reason">La persona los espera o alguien los manda a propósito.</p>
+        <div id="fixed-people"></div>
         <p class="group-title">Ingreso y seguridad</p>
         <p class="reason">Llevan un enlace de acceso o son un aviso de seguridad: sin ellos la persona no puede entrar.</p>
         <div id="fixed-access"></div>
@@ -216,93 +219,44 @@
 
   <section class="screen" aria-labelledby="s2">
     <span class="eyebrow">Configuración → Avisos</span>
-    <h2 id="s2">Las dos confirmaciones</h2>
-    <p>Pausar aplica sin preguntar, salvo que el sitio le prometa ese correo al vecino. Reanudar pregunta siempre.</p>
-    <div class="cols">
-      <div class="dialog">
-        <h3>¿Reanudar "Recibo por mail"?</h3>
-        <p>Desde ahora vuelve a salir con cada pago. Los 7 que no salieron mientras estuvo pausado no se mandan: si hace falta, se reenvían de a uno desde cada recibo.</p>
-        <div class="actions"><span class="btn">Cancelar</span><span class="btn primary">Reanudar</span></div>
-      </div>
-      <div class="dialog">
-        <h3>¿Pausar "Aviso de reporte presentado o tratado"?</h3>
-        <p>El sitio le dice al vecino que este correo le va a llegar. Mientras esté pausado no le llega y la pantalla no cambia.</p>
-        <div class="actions"><span class="btn">Cancelar</span><span class="btn primary">Pausar</span></div>
-      </div>
+    <h2 id="s2">La confirmación al reanudar</h2>
+    <p>Pausar aplica sin preguntar. Reanudar pregunta siempre, porque desde ese momento el correo le vuelve a llegar a la gente.</p>
+    <div class="dialog" style="max-width:460px">
+      <h3>¿Reanudar "Recordatorio de vencimiento de cuota"?</h3>
+      <p>Desde ahora vuelve a salir. Lo que no salió mientras estuvo pausado no se manda.</p>
+      <div class="actions"><span class="btn">Cancelar</span><span class="btn primary">Reanudar</span></div>
     </div>
   </section>
 
   <section class="screen" aria-labelledby="s3">
-    <span class="eyebrow">Salud → Correo</span>
+    <span class="eyebrow">Salud</span>
     <h2 id="s3">Un dato, no una alarma</h2>
-    <p>El renglón de arriba es nuevo y no cuenta ni como rojo ni como "para revisar". Los recibos retenidos dicen "Pausado" y dejan de sumar a "sin ningún intento de envío".</p>
-    <div class="frame">
-      <div class="msg neutral">4 correos pausados · 12 no salieron en los últimos 30 días. <a href="#s1">Configuración → Avisos</a></div>
-      <div class="panel-head"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><div><h3>Avisos por email que no salieron</h3></div></div>
-      <div class="msg neutral">Ningún aviso falló. Hay correos pausados: los que no salieron por eso no aparecen acá.</div>
-      <div class="panel-head"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></span><div><h3>Recibos sin enviar por email</h3></div></div>
-      <div class="tablewrap"><table>
-        <thead><tr><th>Recibo</th><th>Emitido</th><th>De quién</th><th>Por qué está acá</th><th></th></tr></thead>
-        <tbody>
-          <tr><td>2026-000214</td><td>29/11/2026</td><td>Socio 9012</td><td><span class="pill">Pausado: no se envió</span></td><td><span class="link">Reenviar</span></td></tr>
-          <tr><td>2026-000213</td><td>28/11/2026</td><td>Socio 9007</td><td><span class="pill">Pausado: no se envió</span></td><td><span class="link">Reenviar</span></td></tr>
-          <tr><td>2026-000198</td><td>14/11/2026</td><td>Socio 9031</td><td><span class="pill bad">Falló: ECONNRESET</span></td><td><span class="link">Reenviar</span></td></tr>
-        </tbody>
-      </table></div>
-      <div class="msg warning">Al apretar Reenviar con el recibo pausado: "El recibo 2026-000214 no salió: el envío de recibos por mail está pausado. Se reanuda en Configuración → Avisos."</div>
+    <p>En la pestaña Correo aparece un renglón neutro: no cuenta ni como rojo ni como "para revisar". En la pestaña Tareas, cada corrida dice cuántos quedaron pausados y cierra en verde.</p>
+    <div class="cols">
+      <div class="frame">
+        <p class="sub">Pestaña Correo</p>
+        <div class="msg neutral">2 correos pausados: recordatorio de vencimiento de cuota y recordatorio de pago a solicitudes. Cuántos no salieron lo dice cada tarea. <a href="#s1">Configuración → Avisos</a></div>
+        <div class="msg neutral">Ningún aviso falló. Hay correos pausados: los que no salieron por eso no aparecen acá.</div>
+      </div>
+      <div class="frame">
+        <p class="sub">Tareas · Recordatorio de vencimiento · 30/11/2026 10:00</p>
+        <dl class="kv"><dt>period</dt><dd>2026-11</dd><dt>candidates</dt><dd>33</dd><dt>sent</dt><dd>0</dd><dt class="new">paused</dt><dd class="new">9</dd><dt>noEmail</dt><dd>24</dd><dt>errors</dt><dd>[]</dd></dl>
+      </div>
+      <div class="frame">
+        <p class="sub">Tareas · Solicitudes · todos los días 08:05</p>
+        <dl class="kv"><dt>reminded</dt><dd>0</dd><dt class="new">paused</dt><dd class="new">1</dd><dt>expired</dt><dd>0</dd><dt>errors</dt><dd>0</dd></dl>
+      </div>
     </div>
   </section>
 
   <section class="screen" aria-labelledby="s4">
-    <span class="eyebrow">Tareas automáticas</span>
-    <h2 id="s4">Lo que dice cada corrida</h2>
-    <p>La corrida cierra en verde. El campo nuevo es <code>paused</code>.</p>
-    <div class="cols">
-      <div class="frame">
-        <p class="sub">Recordatorio de vencimiento · 30/11/2026 10:00</p>
-        <dl class="kv"><dt>period</dt><dd>2026-11</dd><dt>candidates</dt><dd>33</dd><dt>sent</dt><dd>0</dd><dt class="new">paused</dt><dd class="new">9</dd><dt>noEmail</dt><dd>24</dd><dt>errors</dt><dd>[]</dd></dl>
-      </div>
-      <div class="frame">
-        <p class="sub">Solicitudes · todos los días 08:05</p>
-        <dl class="kv"><dt>reminded</dt><dd>0</dd><dt class="new">paused</dt><dd class="new">1</dd><dt>expired</dt><dd>0</dd><dt>errors</dt><dd>0</dd></dl>
-      </div>
-      <div class="frame">
-        <p class="sub">Resumen diario a la Comisión</p>
-        <div class="mail"><h4>Resumen del 29/11/2026</h4><p>Pagos registrados: 2 ($ 9.000,00)</p><p>Solicitudes nuevas: 1</p><p><span class="new">Correos que no salieron por estar pausados: 3</span></p></div>
-      </div>
-    </div>
-    <p class="note">Los pausados solos no hacen salir un resumen: aparecen como renglón solo cuando sale por otra novedad.</p>
-  </section>
-
-  <section class="screen" aria-labelledby="s5">
-    <span class="eyebrow">Ficha del socio y botones</span>
-    <h2 id="s5">Dónde lo ve el operador</h2>
-    <div class="cols">
-      <div class="frame">
-        <p class="sub">Ficha del socio → Notificaciones</p>
-        <ul class="list">
-          <li><span class="when">30/11/2026 10:00</span> — recordatorio de vencimiento 2026-11 <span class="pill">No enviada (pausada)</span></li>
-          <li><span class="when">29/11/2026 18:42</span> — recibo 2026-000214 <span class="pill">No enviada (pausada)</span></li>
-          <li><span class="when">31/10/2026 10:00</span> — recordatorio de vencimiento 2026-10 <span class="pill">Enviada</span></li>
-        </ul>
-      </div>
-      <div class="frame">
-        <p class="sub">Efectivo, con "enviar el recibo por email" tildado</p>
-        <div class="msg warning">Recibo emitido. No se envió por email: el envío de recibos está pausado.</div>
-        <p class="sub">Link de pago, botón "mandar por email"</p>
-        <div class="msg warning">El envío de links de pago por mail está pausado. El link sigue siendo válido: copialo y mandalo por otro medio.</div>
-      </div>
-    </div>
-  </section>
-
-  <section class="screen" aria-labelledby="s6">
-    <span class="eyebrow">Lo que lee el vecino</span>
-    <h2 id="s6">Los dos textos que prometían el recibo</h2>
+    <span class="eyebrow">Tesorería → Deudores → Gestión manual</span>
+    <h2 id="s4">El único texto del panel que cambia</h2>
+    <p>Cuando no hay nadie para gestionar a mano, hoy la pantalla dice que el recordatorio les llega solo. Con el recordatorio pausado, lo dice.</p>
     <div class="tablewrap frame"><table>
-      <thead><tr><th>Pantalla</th><th>Con el recibo activo (hoy)</th><th>Con el recibo pausado</th></tr></thead>
+      <thead><tr><th>Con el recordatorio activo (hoy)</th><th>Con el recordatorio pausado</th></tr></thead>
       <tbody>
-        <tr><td>/mi/cuenta, debajo de "Pagar con Mercado Pago"</td><td>Cuando el pago se acredite, el recibo aparece acá y te llega por email.</td><td>Cuando el pago se acredite, el recibo aparece acá.</td></tr>
-        <tr><td>ASOCIATE, "Tu solicitud quedó completa"</td><td>Te enviamos por correo el recibo de la cuota de ingreso.</td><td>La cuota de ingreso quedó registrada. El recibo te lo entregamos en la sede.</td></tr>
+        <tr><td>Todos los socios con deuda tienen una casilla de correo utilizable: el recordatorio les llega solo.</td><td>Todos los socios con deuda tienen una casilla de correo utilizable, pero el recordatorio por mail está pausado: hoy no le llega a nadie.</td></tr>
       </tbody>
     </table></div>
   </section>
@@ -312,62 +266,37 @@
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
     <h3 id="dlg-title"></h3>
     <p id="dlg-body"></p>
-    <div class="actions"><button class="btn" id="dlg-cancel" type="button">Cancelar</button><button class="btn primary" id="dlg-ok" type="button"></button></div>
+    <div class="actions"><button class="btn" id="dlg-cancel" type="button">Cancelar</button><button class="btn primary" id="dlg-ok" type="button">Reanudar</button></div>
   </div>
 </div>
 
 <script>
-  var GROUPS = [
-    { title: "Cobranza", rows: [
-      { k: "fee_reminder", name: "Recordatorio de vencimiento de cuota", meta: "El último día del mes a las 10:00 · socios con la cuota del mes impaga", paused: true, held: 0, next: "lunes 30/11/2026 a las 10:00" },
-      { k: "receipt", name: "Recibo por mail", meta: "Con cada pago registrado, automático o desde un botón · quien pagó", paused: true, held: 7, promise: true },
-      { k: "payment_rejected", name: "Aviso de cobro rechazado", meta: "Cuando Mercado Pago rechaza un cobro · el socio de ese débito o link", paused: true, held: 0 },
-      { k: "application_payment_reminder", name: "Recordatorio de pago a solicitudes", meta: "Todos los días a las 08:05, una vez por solicitud · quien dejó el pago pendiente hace 3 días", paused: true, held: 1 },
-      { k: "payment_link", name: "Link de pago por mail", meta: "Cuando un admin lo manda desde la ficha del socio", paused: false }
-    ] },
-    { title: "Altas", rows: [
-      { k: "application_received", name: "Acuse de solicitud recibida", meta: "Al enviar una solicitud sin débito · quien se asocia", paused: false },
-      { k: "application_accepted", name: "Acuse de pago de ingreso", meta: "Cuando entra el primer pago de una solicitud · quien se asocia", paused: false, promise: true },
-      { k: "application_rejected", name: "Solicitud de alta rechazada", meta: "Cuando la Comisión rechaza una solicitud · quien la presentó", paused: false, promise: true }
-    ] },
-    { title: "Pedidos de socios", rows: [
-      { k: "member_request_decided", name: "Pedido del socio resuelto", meta: "Al aceptar o rechazar un pedido de baja o de cambio de categoría · el socio", paused: false }
-    ] },
-    { title: "Reportes", rows: [
-      { k: "report_received", name: "Acuse de reporte", meta: "Al enviar un reclamo o una iniciativa · quien lo envió", paused: false, promise: true },
-      { k: "report_filed", name: "Aviso de reporte presentado o tratado", meta: "Cuando la Comisión lo presenta o lo trata · quien lo envió", paused: false, promise: true },
-      { k: "report_board_alert", name: "Alerta de reporte nuevo a la Comisión", meta: "Al entrar un reporte · destinatarios del resumen diario", paused: false }
-    ] },
-    { title: "Comisión", rows: [
-      { k: "board_digest", name: "Resumen diario a la Comisión", meta: "Todos los días a las 07:30, si hubo novedades · destinatarios del resumen diario", paused: false }
-    ] }
+  var ROWS = [
+    { k: "fee_reminder", name: "Recordatorio de vencimiento de cuota", meta: "El último día del mes a las 10:00 · socios con la cuota del mes impaga", paused: true, next: "lunes 30/11/2026 a las 10:00" },
+    { k: "application_payment_reminder", name: "Recordatorio de pago a solicitudes", meta: "Todos los días a las 08:05, una vez por solicitud · quien dejó el pago pendiente hace 3 días", paused: true },
+    { k: "board_digest", name: "Resumen diario a la Comisión", meta: "Todos los días a las 07:30, si hubo novedades · destinatarios del resumen diario", paused: false },
+    { k: "report_board_alert", name: "Alerta de reporte nuevo a la Comisión", meta: "Al entrar un reporte · destinatarios del resumen diario", paused: false }
   ];
+  var FIXED_PEOPLE = ["Recibo por mail", "Aviso de cobro rechazado", "Link de pago por mail", "Acuse de solicitud recibida", "Acuse de pago de ingreso", "Solicitud de alta rechazada", "Pedido del socio resuelto", "Acuse de reporte", "Aviso de reporte presentado o tratado"];
   var FIXED_ACCESS = ["Verificación de email", "Invitación al portal", "Restablecer contraseña", "Verificación del nuevo mail de ingreso", "Aviso de cambio del mail de ingreso", "Enlace para retomar la solicitud", "Invitación de cuenta de administración"];
   var FIXED_LEGAL = ["Convocatoria al re-empadronamiento", "Segunda instancia del re-empadronamiento", "Constancia de re-empadronamiento", "Pedido de corrección del re-empadronamiento", "Presentación rechazada", "Baja declarada"];
   var LOCK = '<span class="lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>';
 
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
-  function all() { return GROUPS.reduce(function (a, g) { return a.concat(g.rows); }, []); }
 
-  function rowHtml(r) {
+  function rowHtml(r, first) {
     var extra = [];
-    if (r.paused) {
-      extra.push('<span class="held">' + (r.held === 1 ? "1 no salió" : r.held + " no salieron") + "</span>");
-      extra.push("<span>" + (r.by ? "Pausado el 28/11/2026 por Ana Ruiz" : "Pausado de fábrica") + "</span>");
-    }
+    if (r.paused) extra.push("<span>" + (r.by ? "Pausado el 28/11/2026 por Ana Ruiz" : "Pausado de fábrica") + "</span>");
     if (r.next) extra.push('<span class="next">Próximo envío: ' + r.next + (r.paused ? " · no va a salir" : "") + "</span>");
-    if (r.promise) extra.push('<span class="promise">El sitio le dice al vecino que este correo le va a llegar</span>');
-    return '<div class="row">' +
+    return '<div class="row"' + (first ? ' style="border-top:0"' : "") + ">" +
       '<button class="sw" type="button" role="switch" id="sw-' + r.k + '" aria-checked="' + (!r.paused) + '" aria-label="' + esc(r.name) + '" data-k="' + r.k + '"><i></i></button>' +
       "<div><h4>" + esc(r.name) + '</h4><p class="meta">' + esc(r.meta) + "</p>" + (extra.length ? '<p class="extra">' + extra.join("") + "</p>" : "") + "</div>" +
       '<span class="state ' + (r.paused ? "off" : "on") + '">' + (r.paused ? "Pausado" : "Activo") + "</span></div>";
   }
   function render() {
-    document.getElementById("grid").innerHTML = GROUPS.map(function (g) {
-      return '<p class="group-title">' + g.title + "</p>" + g.rows.map(rowHtml).join("");
-    }).join("");
-    var n = all().filter(function (r) { return r.paused; }).length;
-    document.getElementById("tile-count").textContent = n === 0 ? "Ninguno" : n + " de 13";
+    document.getElementById("grid").innerHTML = ROWS.map(function (r, i) { return rowHtml(r, i === 0); }).join("");
+    var n = ROWS.filter(function (r) { return r.paused; }).length;
+    document.getElementById("tile-count").textContent = n === 0 ? "Ninguno" : n + " de 4";
   }
   function fixed(id, names) {
     document.getElementById(id).innerHTML = names.map(function (n) {
@@ -375,7 +304,7 @@
     }).join("");
   }
   function apply(r, paused) {
-    r.paused = paused; r.by = paused; if (paused) r.held = 0;
+    r.paused = paused; r.by = paused;
     render();
     var f = document.getElementById("flash");
     f.textContent = (paused ? "Envío pausado: " : "Envío reanudado: ") + r.name + ".";
@@ -383,14 +312,6 @@
     var b = document.getElementById("sw-" + r.k); if (b) b.focus();
   }
   var pending = null;
-  function ask(title, body, ok, fn) {
-    pending = fn;
-    document.getElementById("dlg-title").textContent = title;
-    document.getElementById("dlg-body").textContent = body;
-    document.getElementById("dlg-ok").textContent = ok;
-    document.getElementById("overlay").hidden = false;
-    document.getElementById("dlg-ok").focus();
-  }
   function closeDlg() { document.getElementById("overlay").hidden = true; pending = null; }
   document.getElementById("dlg-cancel").addEventListener("click", closeDlg);
   document.getElementById("dlg-ok").addEventListener("click", function () { var fn = pending; closeDlg(); if (fn) fn(); });
@@ -398,17 +319,16 @@
   document.getElementById("grid").addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest(".sw") : null;
     if (!b) return;
-    var r = all().filter(function (x) { return x.k === b.getAttribute("data-k"); })[0];
-    if (r.paused) {
-      var held = r.held === 0 ? "Mientras estuvo pausado no quedó ninguno sin salir." : (r.held === 1 ? "El que no salió" : "Los " + r.held + " que no salieron") + " mientras estuvo pausado no se " + (r.held === 1 ? "manda." : "mandan.");
-      ask('¿Reanudar "' + r.name + '"?', "Desde ahora vuelve a salir. " + held, "Reanudar", function () { apply(r, false); });
-    } else if (r.promise) {
-      ask('¿Pausar "' + r.name + '"?', "El sitio le dice al vecino que este correo le va a llegar. Mientras esté pausado no le llega y la pantalla no cambia.", "Pausar", function () { apply(r, true); });
-    } else {
-      apply(r, true);
-    }
+    var r = ROWS.filter(function (x) { return x.k === b.getAttribute("data-k"); })[0];
+    if (!r.paused) { apply(r, true); return; }
+    pending = function () { apply(r, false); };
+    document.getElementById("dlg-title").textContent = '¿Reanudar "' + r.name + '"?';
+    document.getElementById("dlg-body").textContent = "Desde ahora vuelve a salir. Lo que no salió mientras estuvo pausado no se manda.";
+    document.getElementById("overlay").hidden = false;
+    document.getElementById("dlg-ok").focus();
   });
   render();
+  fixed("fixed-people", FIXED_PEOPLE);
   fixed("fixed-access", FIXED_ACCESS);
   fixed("fixed-legal", FIXED_LEGAL);
 </script>
