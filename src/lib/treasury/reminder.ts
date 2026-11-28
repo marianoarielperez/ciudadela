@@ -20,6 +20,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { mailer } from "@/lib/email";
 import { makeMailBudget } from "@/lib/email/batch-cap";
+import { isEmailPaused } from "@/lib/email/kinds";
 import { feeReminderEmail } from "@/lib/email/templates";
 import { ALLOWLIST_BLOCK_CODE } from "@/lib/email/transport";
 import { prisma } from "@/lib/prisma";
@@ -71,6 +72,11 @@ export type ReminderSummary = {
    *  de prueba funcionando (spec §7.2). Se cuentan aparte para que el operador
    *  vea cuántos avisos NO salieron sin que la corrida quede en rojo. */
   allowlistBlocked: number;
+  /** No salieron porque el recordatorio está pausado (Configuración → Avisos;
+   *  spec 2026-11-28 §5.4). Tampoco son errores: pausar es una decisión, no una
+   *  rotura, y la corrida cierra en verde. La pausa no deja fila, así que
+   *  después de reanudar `?force=1` les manda el aviso de este período. */
+  paused: number;
   /** Los que excedieron `MAIL_BATCH_CAP`. Ojo: NO los levanta la corrida
    *  siguiente — `willAct()` sólo es cierto el último día del mes, y para
    *  entonces `period` ya es otro. Este contador es la única señal. */
@@ -104,7 +110,7 @@ export function makeReminderCron(deps: Deps) {
       const expired = comparePeriods(period, currentPeriod(at)) < 0;
       const s: ReminderSummary = {
         period, expired, candidates: 0, sent: 0, alreadyNotified: 0, noEmail: 0,
-        allowlistBlocked: 0, deferred: 0, errors: [], errorsOmitted: 0,
+        allowlistBlocked: 0, paused: 0, deferred: 0, errors: [], errorsOmitted: 0,
       };
       const fail = (ref: string, e: unknown) => {
         console.error("[reminder]", ref, codeOf(e));
@@ -213,6 +219,18 @@ export function makeReminderCron(deps: Deps) {
             // hace el recibo con el socio sin casilla (`batch-cap.ts`). Si no,
             // en un padrón grande los bloqueados agotarían el tope y diferirían
             // justo a los que sí están en la lista.
+            budget.refund();
+            continue;
+          }
+          // La pausa tampoco es un fallo (spec 2026-11-28 §5.4): la decide el
+          // superadmin en Configuración → Avisos, y `fee_reminder` nace pausado,
+          // así que contarla como error dejaría la corrida del 30 en 207 y
+          // /admin/salud en rojo por algo que alguien eligió. El mailer corta
+          // antes del transporte y SIN escribir fila: la dedupe de arriba no la
+          // ve y, al reanudar, `?force=1` manda el aviso. El cupo vuelve por la
+          // misma razón que el del bloqueo: no salió ningún correo.
+          if (isEmailPaused(e)) {
+            s.paused++;
             budget.refund();
             continue;
           }

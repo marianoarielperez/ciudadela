@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // real: sin este mock el módulo se cae al evaluarse si no hay DATABASE_URL
 // (misma regla que `treasury-accrual.test.ts` — mockear ANTES de importar).
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+import { emailPausedError } from "@/lib/email/kinds";
 import { ALLOWLIST_BLOCK_CODE } from "@/lib/email/transport";
 import { makeReminderCron, reminderPeriodFor } from "@/lib/treasury/reminder";
 
@@ -227,6 +228,61 @@ describe("reminder cron", () => {
     expect(s.allowlistBlocked).toBe(1);
     expect(s.sent).toBe(1);
     expect(s.deferred).toBe(0);
+  });
+
+  // La pausa (spec 2026-11-28 §5.4): `fee_reminder` nace pausado, así que si
+  // contara como error la corrida del 30 devolvería 207 todos los meses por una
+  // decisión del superadmin. Mismo trato que la allowlist: contador aparte y el
+  // cupo vuelve. El error sale de `emailPausedError` y no de un objeto armado a
+  // mano: si el código cambia, esta prueba se entera.
+  it("pausado: cuenta paused, no entra en errors y no suma sent", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const send = vi.fn(async () => { throw emailPausedError("fee_reminder"); });
+      const { cron } = build([socio({ id: 1 }), socio({ id: 2, email: "beto@example.com" })], { send });
+      const s = await cron.run();
+      expect(s).toMatchObject({ candidates: 2, sent: 0, paused: 2, allowlistBlocked: 0, errors: [], deferred: 0 });
+      // No es un error, así que tampoco se loguea como uno (§5.4).
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("pausado: devuelve el cupo, así que ninguno queda diferido con MAIL_BATCH_CAP=1", async () => {
+    process.env.MAIL_BATCH_CAP = "1";
+    const send = vi.fn(async () => { throw emailPausedError("fee_reminder"); });
+    const { cron } = build([socio({ id: 1 }), socio({ id: 2 }), socio({ id: 3 })], { send });
+    const s = await cron.run();
+    expect(s.paused).toBe(3);
+    expect(s.deferred).toBe(0);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  // La dedupe no se toca: el mailer corta la pausa antes del transporte y SIN
+  // escribir fila, así que no hay nada que la consulta de dedupe pueda ver. El
+  // doble de `send` imita eso —escribe la fila sólo cuando el correo sale— y la
+  // base RECUERDA, como en la prueba de las dos corridas de arriba. La corrida
+  // forzada (`?force=1`) es la misma `run()`: lo único que cambia es que la ruta
+  // no pregunta `willAct()`.
+  it("después de reanudar, una corrida forzada del mismo período manda: la pausa no dejó fila que la dedupe vea", async () => {
+    const written: number[] = [];
+    const send = vi.fn()
+      .mockRejectedValueOnce(emailPausedError("fee_reminder"))
+      .mockImplementation(async (input) => { written.push(input.memberId); return { messageId: "id" }; });
+    const { cron, db } = build([socio()], { send });
+    db.notification.findMany.mockImplementation(async () => written.map((memberId) => ({ memberId })));
+
+    const pausedRun = await cron.run();
+    expect(pausedRun).toMatchObject({ period: "2026-09", sent: 0, paused: 1, errors: [] });
+
+    const resumedRun = await cron.run();
+    expect(resumedRun).toMatchObject({ period: "2026-09", sent: 1, paused: 0, alreadyNotified: 0 });
+
+    // Y la dedupe sigue viva: una tercera corrida ya no reenvía.
+    const third = await cron.run();
+    expect(third).toMatchObject({ sent: 0, alreadyNotified: 1 });
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("el correo del último día es el normal: vence mañana", async () => {
