@@ -91,7 +91,7 @@ Store de documentos PERSONALES (DNI/anexos de solicitudes y presentaciones de re
 | `configuration` (vía `@/lib/config`) | home y ubicación (display) | — (escribe `/admin/configuracion`) |
 | `users` (FK `authorId`/`uploadedById`, `onDelete: SetNull`) | nombre del autor/subidor | — |
 
-Filesystem: `UPLOADS_DIR/news/` (portadas, públicas), `UPLOADS_DIR/institucional/` (PDF, autenticados). Ambos cubiertos por `backup.sh` (UPLOADS_DIR entero).
+Filesystem: `UPLOADS_DIR/news/` (portadas, públicas), `UPLOADS_DIR/institucional/` (PDF, autenticados). Ambos cubiertos por el backup nocturno (`/etc/sigev/backup.sh`, copia de `deploy/backup/sigev-backup.sh`) (UPLOADS_DIR entero).
 
 ## 5. Componentes compartidos
 

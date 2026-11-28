@@ -3,8 +3,8 @@ title: Resumen técnico
 subtitle: SIGeV en veinte páginas, con una guía para quien revisa el código
 series: Resumen para revisión externa — 2 de 2
 docx: SIGeV-R2-Resumen-tecnico
-version: 1.0
-date: 12/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Antes de empezar
@@ -386,20 +386,24 @@ porque un 403 confirmaría que existe. La guarda de la lista blanca de correo en
 
 # 8. Operación
 
-La aplicación corre bajo un gestor de procesos en el puerto **3006** —que vive en el script de
-arranque del paquete, no en el entorno—, detrás de Nginx y de Cloudflare, con MariaDB en el mismo
-host. De las cuatro piezas del bloque de Nginx que no son opcionales, la más fácil de perder son
-las 22 líneas de rangos de Cloudflare con la cabecera de IP real, que es la **única** fuente de
-dirección del proyecto: sin ellas, todos los limitadores por IP colapsan en una clave y nada
-avisa.
+La aplicación corre como un usuario propio del sistema, bajo su propio gestor de procesos, en
+el puerto **3006** y sólo en la dirección local del servidor —el puerto y la dirección viven en
+la configuración del gestor y en el script de arranque del paquete, no en el entorno—, detrás
+de Nginx y de Cloudflare, con MariaDB en el mismo host. De las piezas del bloque de Nginx que no
+son opcionales, la más fácil de perder son las 22 líneas de rangos de Cloudflare con la cabecera
+de IP real, que es la **única** fuente de dirección del proyecto: sin ellas, todos los
+limitadores por IP colapsan en una clave y nada avisa.
 
-El despliegue lo hace un script: traer los cambios, instalar sin podar las dependencias de
-desarrollo, aplicar migraciones —**nunca** sincronización directa del esquema—, correr la semilla
-idempotente, compilar y reiniciar. Dos variables se **hornean en el build** y un reinicio no
-alcanza para cambiarlas: la dirección pública del sitio y la clave pública del captcha. Con
-migración, el backup va primero y verificado, siempre.
+El despliegue lo hace un script, que corre como el usuario de la aplicación y nunca como
+administrador del servidor: revisar las carpetas del entorno, traer los cambios, instalar sin
+podar las dependencias de desarrollo, aplicar migraciones —**nunca** sincronización directa del
+esquema—, correr la semilla idempotente, compilar, recargar y verificar que la aplicación
+contesta. Dos variables se **hornean en el build** y un reinicio no alcanza para cambiarlas: la
+dirección pública del sitio y la clave pública del captcha. El backup de la base va primero y
+verificado, siempre, haya o no migración. Los comandos están en un solo lugar,
+`docs/infra/runbook.md`.
 
-## Las seis líneas del crontab
+## Las cinco tareas programadas y el backup
 
 | Hora AR | Tarea | Cuándo saltea |
 |---|---|---|
@@ -410,12 +414,16 @@ migración, el backup va primero y verificado, siempre.
 | 08:05 | Recordatorio y expiración de solicitudes de alta | Nunca |
 | 10:00 | Recordatorio de vencimiento de la cuota del mes | Todos los días salvo el último del mes |
 
+Las cinco tareas están en el crontab del usuario de la aplicación y la llaman desde el mismo
+servidor, sin pasar por Cloudflare; desde internet esa ruta no existe. El backup es la única
+línea del crontab del administrador, porque vuelca también las bases de otros dos sistemas.
+
 El minuto 17 y no la hora en punto es deliberado: el rechazo por frecuencia del proveedor de
 pagos es cuota compartida entre clientes y a las horas redondas se amontonan las tareas de todo
 el mundo. **Un cron que decide no actuar no es una corrida**: responde con la marca de salteado
 y no escribe fila, porque 29 filas vacías por mes taparían la única que importa. El código
-**207** —y no 200— es la única señal de que terminó con errores, y un 524 de Cloudflare **no**
-significa que no haya corrido: la verdad está en la tabla de corridas.
+**207** —y no 200— es la única señal de que terminó con errores. Lo que pasó de verdad en una
+corrida está siempre en la tabla de corridas.
 
 El script de respaldo de las 04:00 vuelca tres bases, empaqueta las subidas y los recibos, cifra
 todo, lo sube a la nube, poda a 30 días y escribe el sello con la fecha que lee la pantalla de

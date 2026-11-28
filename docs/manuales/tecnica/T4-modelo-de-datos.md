@@ -3,8 +3,8 @@ title: Modelo de datos
 subtitle: Modelos, enums, invariantes y migraciones
 series: Serie técnica — Documento 4 de 7
 docx: SIGeV-T4-Modelo-de-datos
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Sobre este documento
@@ -601,7 +601,7 @@ se mostraba como "N° 16" pasó a ser el N° 1. Su verificación post-migración
 pantalla.
 
 **Las veinticuatro están aplicadas en producción.** La última, la 24, viajó con el
-despliegue del 11/09/2026: `deploy.sh` corre `prisma migrate deploy`, así que todo lo que
+despliegue del 11/09/2026: el script de despliegue corre `prisma migrate deploy`, así que todo lo que
 estaba en `main` en ese momento quedó aplicado. Lo que sí seguía pendiente al cierre de este
 documento es la **verificación funcional** del reparto —repartir entre dos socios el cobro
 de $ 18.000 del 08/09/2026 desde la bandeja—, que está paso a paso en `docs/10` §4.10:
@@ -615,8 +615,8 @@ de migrar, o la compilación falla por un tipo que ya está en la base.
 ## Dónde está en el código
 
 `prisma/migrations/*/migration.sql` (cada una es SQL plano y se lee en un minuto);
-`prisma/migrations/migration_lock.toml`; `deploy.sh` en la raíz, que es quien las aplica; y
-`docs/10-runbook-dominio-produccion.md` §4.1 para el procedimiento, §4.9 a §4.11 para lo
+`prisma/migrations/migration_lock.toml`; `deploy/scripts/deploy.sh`, que es quien las aplica; y
+`docs/infra/runbook.md` (4.1) para el procedimiento, y `docs/10` §4.9 a §4.11 para lo
 específico de las últimas.
 
 # 7. Datos importados
@@ -667,7 +667,7 @@ Prisma no ve la URL de la base.
 
 De esta serie: **T1 — Visión y panorama** (los módulos y el estado de cada uno); **T2 —
 Arquitectura y código** (las capas, y por qué la red no va adentro de una transacción); **T3
-— Instalación, despliegue y operación** (la base local, `deploy.sh` y qué verificar después
+— Instalación, despliegue y operación** (la base local, `deploy/scripts/deploy.sh` y qué verificar después
 de una migración); **T5 — Tesorería y Mercado Pago** (el complemento natural del bloque de
 Tesorería de acá); **T6 — Módulos de dominio** (el re-empadronamiento, los reportes y las
 solicitudes contados como procesos); **T7 — Seguridad, privacidad y calidad**.
@@ -675,4 +675,4 @@ solicitudes contados como procesos); **T7 — Seguridad, privacidad y calidad**.
 De la documentación original: `docs/02-marco-estatutario.md`, con las reglas `REG-xx` que se
 citan acá; `docs/04-modelo-de-datos.md`, la especificación acordada con el cliente, anterior
 al código y en varios puntos superada —donde difieran, manda el esquema—; y
-`docs/10-runbook-dominio-produccion.md` §4.1 y §4.9 a §4.11.
+`docs/infra/runbook.md` (4.1, el despliegue) y `docs/10-runbook-dominio-produccion.md` §4.9 a §4.11.

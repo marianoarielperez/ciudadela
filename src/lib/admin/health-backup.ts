@@ -1,6 +1,7 @@
 // Lectura del sello del backup nocturno (spec 4C §8, panel 2).
 //
-// `scripts/backup.sh:39-41` escribe `LAST_OK` con un ISO-8601 UTC al terminar
+// El backup nocturno (`deploy/backup/sigev-backup.sh`, que en el servidor corre root
+// desde su copia `/etc/sigev/backup.sh`) escribe `LAST_OK` con un ISO-8601 UTC al terminar
 // bien, y lo puso ahí a propósito para esta pantalla. El fallo NO deja rastro en
 // disco (el `trap ... ERR` sólo escribe a stderr, que va al log del cron), así
 // que lo único que se puede leer es la ANTIGÜEDAD del último éxito.
@@ -13,7 +14,8 @@ import { join } from "node:path";
 export type BackupState = "fresh" | "stale" | "missing" | "unreadable" | "unconfigured";
 export type BackupHealth = { state: BackupState; lastOkAt: Date | null };
 
-/** El backup corre a las 04:00 (`scripts/backup.sh:3`). 26 h en vez de 24 le dan
+/** El backup corre a las 04:00 (la única línea del crontab de root: `/etc/sigev/backup.sh`,
+ *  copia de `deploy/backup/sigev-backup.sh`). 26 h en vez de 24 le dan
  *  margen a una corrida lenta sin acusar un backup roto que no lo está. */
 export const BACKUP_FRESH_HOURS = 26;
 

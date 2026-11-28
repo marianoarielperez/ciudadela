@@ -3,8 +3,8 @@ title: Instalación, despliegue y operación
 subtitle: Entorno local, producción, crons, backups y diagnóstico
 series: Serie técnica — Documento 3 de 7
 docx: SIGeV-T3-Instalacion-despliegue-operacion
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -32,9 +32,9 @@ Dos advertencias que valen para todo el documento:
 - **Hay un solo entorno desplegado**, `vecinalciudadela.ar`. El staging
   `sigev.redaccion.ar` se dio de baja el 20/08/2026. Lo que digan `docs/03`, `docs/09` y
   `docs/10` sobre dos entornos es historia.
-- **Los comandos de servidor no se improvisan.** Los que están acá se copiaron de
-  `docs/10`, de `docs/11` o de los scripts del repositorio. Un comando inventado contra una
-  base con 278 socios reales es un incidente.
+- **Los comandos de servidor no se improvisan.** Viven en `docs/infra/runbook.md`, y los
+  pocos que aparecen acá se copiaron de ahí, de `docs/10` o de los archivos de `deploy/`. Un
+  comando inventado contra una base con 278 socios reales es un incidente.
 
 ---
 
@@ -177,7 +177,7 @@ serie de recibos del mismo año producen un hueco en la numeración sin que haya
 
 **No hay integración continua.** No existe ningún pipeline en el repositorio: los tests y
 el linter se corren a mano, y nada impide desplegar con la suite en rojo, porque
-`deploy.sh` no los ejecuta.
+el script de despliegue no los ejecuta.
 
 ## 1.7 Volver la base a una línea de base conocida
 
@@ -235,18 +235,18 @@ falta.
 | `BREVO_SMTP_HOST` · `_PORT` · `_USER` · `_KEY` y `MAIL_FROM` | para enviar | sí | Sin las cuatro de Brevo más el remitente, cae al transporte de consola. La dirección remitente tiene que estar verificada en Brevo |
 | `EMAIL_ALLOWLIST` | no | **se borra al lanzar** | Definida, ningún correo sale fuera de la lista |
 | `MAIL_BATCH_CAP` | no | `50` | Tope de **correos** por corrida. Vacío, cero o basura caen a 50 |
-| `UPLOADS_DIR` | sí en producción | `/var/sigev/uploads` | Cae **en silencio** dentro del árbol del repositorio, y ahí queda fuera del backup |
-| `RECEIPTS_DIR` | sí en producción | `/var/sigev/recibos` | Misma falla silenciosa, y con la misma consecuencia sobre el backup |
-| `BACKUP_DIR` | recomendada | `/var/sigev/backups` | La pantalla de salud dice "sin configurar" |
+| `UPLOADS_DIR` | sí en producción | `/var/sigev/uploads`, del usuario `sigev` | La aplicación caería **en silencio** dentro del árbol del repositorio, fuera del backup. Por eso el script de despliegue la exige y frena antes de cambiar nada |
+| `RECEIPTS_DIR` | sí en producción | `/var/sigev/recibos`, del usuario `sigev` | Misma falla silenciosa, y la misma guarda del script de despliegue |
+| `BACKUP_DIR` | sí en producción | `/var/sigev/backups`, de root; `sigev` solo la lee | La pantalla de salud diría "sin configurar". El script de despliegue la exige |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET_KEY` | sí | reales | La pública **se hornea en el bundle del cliente** y sin ella no entra nadie al panel ni se asocia; la secreta se lee en tiempo de ejecución |
 | `CRON_SECRET` | sí | fuerte | Los cinco endpoints de tareas programadas responden **503** |
-| `APP_DIR` | opcional | por defecto `/root/dev/ciudadela` | La usa el script de despliegue |
 
 Cinco se hornean en el build o fallan en silencio y llevan su propio paso de verificación:
 la dirección pública del sitio y su escotilla de localhost, las dos carpetas de archivos y
 la clave pública del captcha. Y dos cosas **no** son variables de entorno, porque cambiarlas
-no puede exigir un despliegue: el puerto de producción, que vive en el script de arranque de
-`package.json`, y las claves de configuración del capítulo siguiente.
+no puede depender de un archivo que no se versiona: el puerto y la dirección de producción,
+que viven en `deploy/ecosystem.config.cjs` y en el script de arranque de `package.json`, y
+las claves de configuración del capítulo siguiente.
 
 ## Dónde está en el código
 
@@ -283,7 +283,7 @@ llave.
 Hay una cuarta forma de configuración que no vive acá: el **valor de la cuota**. Desde el
 Módulo 4 la tabla `fee_values` es la única fuente de montos y los planes de Mercado Pago
 son referencia. Un valor nuevo se registra desde Configuración → Tesorería y **nunca se
-edita**: se asienta otro encima, como un acta (runbook 10.1).
+edita**: se asienta otro encima, como un acta (capítulo 10.1).
 
 ## Dónde está en el código
 
@@ -296,23 +296,36 @@ edita**: se asienta otro encima, como un acta (runbook 10.1).
 
 ## 4.1 El servidor
 
-Aplicación en `/root/dev/ciudadela`; acceso por SSH al puerto 2222 como root; MariaDB en el
-host, no en contenedor; proceso `sigev` bajo PM2 en el puerto **3006**; dominio
-`vecinalciudadela.ar`. El puerto **vive en `package.json`**
-(`"start": "next start -p 3006"`), no en el archivo de entorno: ninguna variable lo
-gobierna, y si alguien cambia ese script, Nginx pasa a proxear hacia un puerto muerto.
+Es un servidor compartido con otros sistemas. SIGeV corre como un usuario propio del
+sistema, `sigev`, sin contraseña y sin acceso por SSH: su carpeta es `/srv/sigev`, la
+aplicación está en `/srv/sigev/app` y la mantiene su propio PM2 (servicio `pm2-sigev`),
+con el proceso `sigev` atendiendo solo en `127.0.0.1:3006`. MariaDB corre en el host, no
+en contenedor, y es compartida. El dominio es `vecinalciudadela.ar`. Al servidor se entra
+por SSH al puerto 2222 como root, y todo lo de la aplicación se corre como `sigev`: root
+no ejecuta nada de `/srv/sigev`, porque lo que está ahí lo puede cambiar el usuario de la
+aplicación.
+
+El puerto y la dirección **viven en `deploy/ecosystem.config.cjs`**
+(`start -p 3006 -H 127.0.0.1`) y en el script `start` de `package.json`, no en el archivo
+de entorno: ninguna variable los gobierna, una prueba exige que los dos coincidan, y si
+alguien cambia el puerto, Nginx pasa a proxear hacia un puerto muerto. La dirección es
+`127.0.0.1` literal a propósito: Next arma con ese valor el origen al que se pide a sí
+mismo la página de destino de una acción de servidor que redirige, como el ingreso.
 
 **PM2 corre una sola instancia, y no se toca.** El proyecto asume un único proceso: los
 candados por documento y los limitadores de frecuencia viven en memoria. Subir `instances`
-los multiplicaría y cada réplica tendría su propio conteo. El arranque de PM2 está
-habilitado en systemd, así que las aplicaciones levantan solas tras un reinicio; después de
-agregar un proceso hay que guardar la lista.
+los multiplicaría y cada réplica tendría su propio conteo. El servicio `pm2-sigev` está
+habilitado en systemd, así que la aplicación levanta sola tras un reinicio del servidor.
+Tiene un tope de memoria de 1 GB: si lo pasa, PM2 la reinicia.
+
+Dónde queda cada cosa en el servidor, con su dueño y sus permisos, está en
+`docs/infra/runbook.md`, sección 1.
 
 ## 4.2 Nginx
 
 Nginx 1.18.0 —no soporta la directiva `http2 on;`, hay que usar la forma vieja en la línea
 de escucha—. Tres bloques de servidor: el puerto 80 redirige a HTTPS, el subdominio `www`
-redirige a la raíz, y el real proxea a `http://127.0.0.1:3006`. Cuatro piezas que no son
+redirige a la raíz, y el real proxea a `http://127.0.0.1:3006`. Cinco piezas que no son
 opcionales:
 
 - Un cuerpo máximo de 15 MB, por las portadas, los documentos y los anexos.
@@ -325,9 +338,12 @@ opcionales:
   auditoría la leen de `X-Real-IP`, que Nginx sobrescribe.
 - Vaciar la cabecera de IP que manda el cliente antes de proxear, para que sólo valga la que
   resolvió el módulo de IP real.
+- La regla que devuelve **404 a todo `/api/cron/`**: las tareas programadas llaman a la
+  aplicación desde el mismo servidor, y desde internet esa ruta no existe.
 
-Activación: enlace simbólico, `nginx -t` y **recarga, nunca reinicio** — hay otras cuatro
-aplicaciones en producción en el mismo servidor.
+El archivo vive en el repositorio, `deploy/nginx/vecinalciudadela.ar.conf`, y se instala
+desde una copia de root, con `nginx -t` y **recarga, nunca reinicio**: hay otros sistemas en
+producción en el mismo servidor. El procedimiento está en `docs/infra/runbook.md`, 4.9.
 
 ## 4.3 Cloudflare
 
@@ -335,9 +351,9 @@ Plan gratuito, con proxy activo. Ahí viven el DNS, el certificado de origen pro
 dominio y el encabezado de transporte estricto, que se prende en SSL/TLS → Edge
 Certificates. Tres consecuencias operativas:
 
-1. **Corta la conexión al origen a los ~100 segundos y devuelve 524.** Un 524 en el log de
-   una tarea programada **no** significa que la corrida no haya pasado: la verdad está en la
-   tabla de corridas.
+1. **Corta la conexión al origen a los ~100 segundos y devuelve 524**, a cualquier pedido
+   que entre desde internet. Las tareas programadas ya no pasan por ahí: llaman a la
+   aplicación por `127.0.0.1` (capítulos 6.1 y 6.2).
 2. **El firewall de aplicación puede bloquear una subida sin dejar rastro en el servidor.**
    Es el capítulo 9.3.
 3. Las portadas de noticias se sirven por una ruta pública con caché inmutable, así que el
@@ -364,15 +380,16 @@ cuenta de prueba y túnel (`docs/11` Parte J).
 
 El build fija en el artefacto dos variables: la dirección pública del sitio (`AUTH_URL`) y
 la clave pública del captcha. Cambiar cualquiera de las dos exige **volver a construir**: un
-reinicio de PM2 no alcanza.
+reinicio de PM2 no alcanza, hay que volver a desplegar.
 Si el build sale con el dominio equivocado, el sitio publica sus URLs canónicas hacia otra
 dirección y se desindexa solo.
 
 ## Dónde está en el código
 
-`package.json` (script `start`), `deploy.sh`, `next.config.ts`, `src/lib/turnstile.ts`,
-`src/lib/mp/gateway.ts`, `src/lib/email/transport.ts`. Nginx y Cloudflare no viven en el
-repositorio: están en `docs/10` §1 y §2.
+`package.json` (script `start`), `deploy/ecosystem.config.cjs`, `deploy/scripts/deploy.sh`,
+`deploy/nginx/vecinalciudadela.ar.conf`, `next.config.ts`, `src/lib/turnstile.ts`,
+`src/lib/mp/gateway.ts`, `src/lib/email/transport.ts`. Cloudflare no vive en el
+repositorio: está en `docs/10` §1.
 
 ---
 
@@ -381,52 +398,58 @@ repositorio: están en `docs/10` §1 y §2.
 ## 5.1 El script
 
 El despliegue es basado en Git: se empuja a GitHub, se trae en el servidor, se construye y
-se reinicia el proceso.
-
-```bash
-bash /root/dev/ciudadela/deploy.sh
-```
+se recarga el proceso. Lo hace `deploy/scripts/deploy.sh`, que corre como el usuario
+`sigev` —se niega a correr con otro— y de a un despliegue a la vez. Los comandos para
+lanzarlo están en `docs/infra/runbook.md`, 4.1: primero el backup previo, y después el
+script desprendido de la sesión, con su salida en un archivo de log, para que un corte de
+luz o de la conexión no lo deje a la mitad.
 
 | Paso | Por qué |
 |---|---|
-| `git pull --ff-only` | Nunca un merge en el servidor |
+| Revisar el archivo de entorno | Las tres carpetas (`UPLOADS_DIR`, `RECEIPTS_DIR` y `BACKUP_DIR`) tienen que ser rutas absolutas de carpetas que existen. Si no, frena **antes de cambiar nada** |
+| `git pull --ff-only` | Nunca un merge en el servidor. Con el repositorio parado en un commit anterior, que es una vuelta atrás, no trae nada |
 | `npm ci` | **A secas**, sin podar las dependencias de desarrollo: el `postinstall` genera el cliente con el CLI de Prisma y la semilla corre con `tsx`. Las dos son dependencias de desarrollo, y podarlas rompe el despliegue |
 | `npx prisma migrate deploy` | Aplica lo que falte. **Nunca `db push`** |
 | `NODE_ENV=production npx prisma db seed` | Crea las claves de configuración que estrena cada módulo. Va **antes** del build porque el alta pública se prerenderiza leyendo los textos legales |
+| Borrar `.next/cache/fetch-cache` | La caché de datos del sitio público sobrevive a la compilación y no tiene vencimiento: se borra para que las páginas se armen leyendo la base |
 | `npm run build` | Acá se hornean las dos variables del capítulo 4.5 |
-| `pm2 restart sigev --update-env` | Sin actualizar el entorno no toma los cambios del archivo |
-| `pm2 save` | Deja el proceso registrado para el próximo reinicio del servidor |
+| `pm2 startOrReload` y `pm2 save` | Recarga el proceso en el PM2 de `sigev` con el entorno nuevo, y lo deja registrado para el próximo reinicio del servidor |
+| Verificación | Espera a que la aplicación conteste y exige: la portada y el ingreso en 200, la guarda de las tareas programadas en 401 sin secreto y en 400 con la cabecera, y el puerto escuchando solo en `127.0.0.1` |
 
 La variable de entorno de producción se pone **sólo en la línea de la semilla**, sin
 exportar: exportarla haría que el `npm ci` de arriba dejara de instalar las dependencias de
 desarrollo. Es cinturón y tirantes sobre la guarda real, que es el opt-in explícito de las
 cuentas de prueba.
 
-`docs/10` §4.1 agrega al final un paso que el script no incluye y conviene correr siempre:
-`pm2 logs sigev --lines 20 --nostream`.
+El script termina con una línea que empieza con `Listo:` y dice el commit desplegado. Tres
+cosas que conviene saber:
 
-## 5.2 Con migración
+- Corre de principio a fin **la versión que había antes** de traer el código. Si un cambio
+  trae un script de despliegue nuevo, primero se trae el código y después se despliega.
+- Mientras compila, de uno a tres minutos, la aplicación vieja sigue corriendo pero ya sin
+  sus archivos: el sitio puede dar errores. Se despliega en un horario tranquilo.
+- Lo que cambie en `deploy/` fuera del código de la aplicación —el crontab, los scripts de
+  backup, el archivo de Nginx— **no se aplica con el despliegue**: son pasos aparte del
+  runbook.
 
-**Backup primero, siempre, aunque la migración parezca inofensiva** (`docs/10` §4.1):
+## 5.2 El backup previo
 
-```bash
-mysqldump --single-transaction --routines sigev \
-  | gzip \
-  | gpg --batch --yes --symmetric --cipher-algo AES256 \
-        --passphrase-file /root/.sigev_backup_pass \
-        -o /root/backup-pre-deploy-$(date +%F).sql.gz.gpg
+**Backup primero, siempre, haya o no migración.** Lo hace `/etc/sigev/backup-predeploy.sh`,
+la copia de root de `deploy/backup/sigev-backup-predeploy.sh`: vuelca sólo la base del
+sistema, la comprime y la cifra con la misma clave del backup nocturno, la vuelve a abrir y
+exige que la última línea del volcado empiece con `-- Dump completed`. **Si no, ese archivo
+no cuenta como backup y no se sigue.** Guarda los últimos diez en
+`/var/backups/sigev-predeploy/`, una carpeta de root que está fuera de la del backup
+nocturno a propósito: la limpieza y la subida de cada noche recorren aquella. Y nunca pisa
+un backup que ya existe: si ya hay uno de ese mismo minuto, frena antes de volcar.
 
-gpg --batch --quiet --decrypt --passphrase-file /root/.sigev_backup_pass \
-    /root/backup-pre-deploy-$(date +%F).sql.gz.gpg | gunzip | tail -1
-```
-
-La última línea tiene que decir `-- Dump completed on …`. **Si no, no se sigue.** Después,
-el despliegue normal: `migrate deploy` aplica las migraciones que falten, en orden, en el
-mismo comando de siempre.
+Después, el despliegue normal: `migrate deploy` aplica las migraciones que falten, en
+orden, en el mismo script de siempre.
 
 ## 5.3 Verificación post-despliegue
 
-Vale para cualquier despliegue (`docs/10` §4.6):
+El script ya verifica lo suyo. Desde afuera, vale para cualquier despliegue (`docs/10`
+§4.6):
 
 ```bash
 curl -sI https://vecinalciudadela.ar | grep -i 'content-security-policy'
@@ -451,36 +474,34 @@ en una pantalla.
 
 ## 5.4 Volver atrás
 
-El riesgo real **no** es tipear mal el nombre del backup —un archivo inexistente falla
-cerrado— sino **elegir el backup equivocado**: uno viejo que sí existe se restaura sin
-chistar y se lleva puesto todo lo posterior. Por eso el procedimiento de `docs/10` §4.1 son
-cuatro pasos y no uno: (1) **listar** los candidatos con su fecha y elegir mirando;
-(2) fijar el elegido en su propia variable; (3) **verificar** que descifra y qué fecha
-tiene; (4) recién ahí restaurarlo sobre la base viva y reiniciar el proceso.
+Son dos cosas distintas, y casi siempre alcanza con la primera.
 
-```bash
-# 1 y 2. Listar y fijar. El caso normal es el de hoy: el deploy salió mal recién.
-ls -lh --time-style=long-iso /root/backup-pre-deploy-*.sql.gz.gpg
-export RESTORE_FILE=/root/backup-pre-deploy-$(date +%F).sql.gz.gpg
-```
+**Volver atrás el código** es desplegar un commit anterior con el mismo script: se para el
+repositorio del servidor en ese commit y se corre el despliegue, que en ese estado no trae
+código nuevo (`docs/infra/runbook.md`, 4.2). No deshace las migraciones: si el despliegue
+malo traía una, se consulta antes.
 
-La salida del paso 3 tiene que traer la fecha y la hora del backup que se quiere restaurar.
-Si no descifra, si no dice eso, o si la fecha no es la esperada, se frena ahí: todavía no se
-tocó nada. Los pasos 3 y 4 del original llevan adelante una condición de existencia sobre
-esa variable, y es deliberada: pegado el bloque en una terminal nueva, donde el paso 2 no
-corrió, **no se ejecuta nada**. Los dos comandos completos se copian de `docs/10` §4.1; no
-se tipean de memoria.
+**Volver atrás la base** es restaurar un backup, y reemplaza la base entera
+(`docs/infra/runbook.md`, 4.8). El riesgo real **no** es tipear mal el nombre del backup —un
+archivo inexistente frena el procedimiento— sino **elegir el backup equivocado**: uno viejo
+que sí existe se restaura sin chistar y se lleva puesto todo lo posterior. Por eso son tres
+tiempos y no uno: **listar** los candidatos con su fecha y elegir mirando; **comprobar** que
+el elegido descifra y que su última línea trae la fecha esperada; y recién ahí
+**restaurarlo**, en un bloque que antes guarda el estado actual, detiene la aplicación,
+carga el volcado y la vuelve a arrancar. Si la comprobación no dice lo esperado, se frena
+ahí: todavía no se tocó nada.
 
-Y el código también vuelve atrás, al commit anterior. Hay una trampa anotada: volver a un
-commit previo a los cuatro espacios de actividades sólo es seguro mientras no exista
-ninguna actividad en los dos espacios nuevos; con filas así en la base, el código viejo
-devuelve 500 en la página pública de actividades.
+Hay una trampa anotada al volver atrás el código: volver a un commit previo a los cuatro
+espacios de actividades sólo es seguro mientras no exista ninguna actividad en los dos
+espacios nuevos; con filas así en la base, el código viejo devuelve 500 en la página pública
+de actividades.
 
-## 5.5 Cinco reglas que no se rompen
+## 5.5 Reglas que no se rompen
 
-De `docs/10` §4.3: nunca un borrado o una actualización con un marcador de posición dentro
-de un bloque copiable; nunca `prisma db push`; nunca un backup sin verificar; no tocar
-`instances` de PM2; no se prueban cobros en producción.
+De `docs/10` §4.3 y del runbook: nunca un borrado o una actualización con un marcador de
+posición dentro de un bloque copiable; nunca `prisma db push`; nunca un backup sin
+verificar; no tocar `instances` de PM2; no se prueban cobros en producción; PM2 siempre como
+el usuario `sigev` y nunca como root; y root no ejecuta ni compila nada de `/srv/sigev`.
 
 > Corolario operativo, medido: tras un cambio de `next.config.ts` hay que **reiniciar el
 > servidor de desarrollo antes de medir cabeceras**. Una configuración vieja en el proceso
@@ -489,23 +510,26 @@ de un bloque copiable; nunca `prisma db push`; nunca un backup sin verificar; no
 
 ## Dónde está en el código
 
-`deploy.sh`, `prisma/migrations/`, `next.config.ts`. El procedimiento completo, con el
-diario de cada fase, está en `docs/10` §4.
+`deploy/scripts/deploy.sh`, `deploy/ecosystem.config.cjs`,
+`deploy/backup/sigev-backup-predeploy.sh`, `prisma/migrations/`, `next.config.ts` y
+`tests/deploy-files.test.ts`, que vigila esos archivos y el runbook. Los comandos están en
+`docs/infra/runbook.md`; el diario de cada fase, en `docs/10` §4.
 
 ---
 
 # 6. Tareas programadas
 
-## 6.1 Las seis líneas del crontab
+## 6.1 Las cinco tareas y el backup
 
-Cinco endpoints de la aplicación más el backup. Es el estado completo del crontab de root
-(`docs/11` Parte H).
+Las cinco tareas de la aplicación están en el crontab del usuario `sigev`, y su fuente es
+`deploy/cron/sigev.crontab`. El backup es la única línea del crontab de root, porque vuelca
+también las bases de otros dos sistemas del servidor.
 
-| Hora AR | Ruta | Qué hace | Cuándo saltea |
+| Hora AR | Qué | Qué hace | Cuándo saltea |
 |---|---|---|---|
 | 00:30 | `/api/cron/accrual` | Devenga las cuotas del mes vencido | Todos los días salvo el 1° |
 | 03:17 | `/api/cron/reconcile` | Conciliación de cinco pasos con Mercado Pago | Nunca |
-| 04:00 | `scripts/backup.sh` | Backup (no es un endpoint) | Nunca |
+| 04:00 | `/etc/sigev/backup.sh` | Backup (no es un endpoint; crontab de root) | Nunca |
 | 07:30 | `/api/cron/digest` | Purga de retención de reportes y resumen diario a la Comisión | Sin novedades |
 | 08:05 | `/api/cron/applications` | Recordatorio de pago a los 3 días y expiración a los 7 de una solicitud de alta | Nunca |
 | 10:00 | `/api/cron/reminder` | Recordatorio de vencimiento de la cuota del mes | Todos los días salvo el último del mes |
@@ -518,28 +542,40 @@ auditoría. El devengo y el recordatorio llevan siempre el campo de forzado en e
 también en falso: si sólo apareciera al forzar, la pantalla no podría separar una corrida
 automática de una fila vieja sin el campo.
 
-Forma de cada línea, con el secreto en un archivo aparte de permisos restringidos:
+Forma de cada línea del crontab de `sigev`:
 
 ```bash
-17 3 * * * curl -sS --max-time 900 -X POST \
-  -H "Authorization: Bearer $(cat /root/.sigev-cron-secret)" \
-  https://vecinalciudadela.ar/api/cron/reconcile >> /var/log/sigev-cron.log 2>&1
+17 3 * * * { date -Iseconds; curl -sS -X POST -H "Host: vecinalciudadela.ar" -H @/srv/sigev/.cron-header http://127.0.0.1:3006/api/cron/reconcile --max-time 900 -w ' ['\%'{http_code}]\n'; } >> /srv/sigev/logs/cron-reconcile.log 2>&1
 ```
+
+Cuatro decisiones que se leen en esa línea:
+
+- **Llama a la aplicación desde el mismo servidor**, por `127.0.0.1:3006`. No pasa por
+  Cloudflare ni por Nginx, que desde internet contesta 404 a `/api/cron/`.
+- **El secreto no está en la línea de comandos**, donde cualquier usuario del servidor lo
+  vería mientras corre: `curl` lee la cabecera entera del archivo `/srv/sigev/.cron-header`,
+  que sólo puede leer `sigev`.
+- **Cada corrida deja dos líneas en su propio log**: la fecha, y la respuesta con su código
+  entre corchetes. Sin la opción que hace fallar a `curl` ante un error, a propósito: el
+  cuerpo de un 207 o de un 500 tiene que quedar escrito.
+- **El signo de porcentaje va escapado y fuera de las comillas.** En un crontab, un
+  porcentaje sin escapar corta el comando. Una prueba controla eso, las cinco horas y que
+  cada ruta exista.
 
 El minuto 17 y no en punto es deliberado: el rechazo por frecuencia de Mercado Pago es
 cuota compartida entre clientes y a las horas redondas se amontonan las tareas de todo el
 mundo. El tiempo máximo generoso también: la primera corrida de mantenimiento arrastra el
 atraso y cada expiración con suscripción cancela en serie contra la API. **Un timeout no es
 un fallo**: la corrida siguiente termina lo que quedó, y no hay que relanzar en bucle. El
-bloque de instalación de `docs/11` Parte H es **idempotente por existencia, no por
-contenido**: si ya hay una línea de conciliación con el horario viejo, no la corrige.
+crontab se instala entero desde el archivo del repositorio, mostrando antes la diferencia
+con el instalado (`docs/infra/runbook.md`, 4.7).
 
 ## 6.2 Cómo se leen las respuestas
 
 Los cuatro códigos significan lo mismo en los cinco endpoints: **200** es corrida sin
 errores; **207** es que corrió entera pero algún paso falló, y es la **única señal** de que
-la red de seguridad se rompió (no es "casi 200"); **401** es que el secreto del crontab no
-coincide con el del archivo de entorno; **503** es que `CRON_SECRET` no está definida.
+la red de seguridad se rompió (no es "casi 200"); **401** es que el secreto de la cabecera
+no coincide con el del archivo de entorno; **503** es que `CRON_SECRET` no está definida.
 
 Dos reglas de lectura del log:
 
@@ -547,26 +583,22 @@ Dos reglas de lectura del log:
   último día del mes, no hay novedades— **no escriben fila**, a propósito: la pantalla de
   salud muestra la última corrida **efectiva**, y 29 filas vacías por mes taparían la única
   que importa.
-- **Un 524 no significa que no haya corrido.** Cloudflare corta a los ~100 segundos.
+- **Lo que pasó de verdad está en la tabla de corridas.** Hasta la mudanza al usuario `sigev` las
+  tareas se llamaban por el dominio, y Cloudflare cortaba a los ~100 segundos con un 524
+  aunque la corrida siguiera en el servidor. Llamando por `127.0.0.1` ese corte ya no
+  existe.
 
 Todas las tareas abren su fila **antes** de trabajar: si el proceso muere, queda sin fecha
 de fin y la pantalla la muestra como "Quedó colgada", que es distinto de haber corrido mal.
 Los asientos de auditoría van **sin datos personales**.
 
-## 6.3 Las dos escotillas
+## 6.3 Las dos escotillas y la sonda
 
 El devengo y el recordatorio actúan un solo día del mes. Si esa corrida se pierde, sin
 escotilla el devengo recién se recuperaba al mes siguiente y el aviso de ese mes no salía
-nunca. Las dos viajan detrás del **mismo secreto**: no hay barrera nueva (`docs/11` Parte
-H).
-
-```bash
-export S=$(cat /root/.sigev-cron-secret)
-export URL=https://vecinalciudadela.ar/api/cron
-curl -sS -X POST -H "Authorization: Bearer $S" "$URL/accrual?force=1" -w '\nHTTP %{http_code}\n'
-curl -sS -X POST -H "Authorization: Bearer $S" "$URL/accrual?force=1&upTo=2026-09" -w '\nHTTP %{http_code}\n'
-curl -sS -X POST -H "Authorization: Bearer $S" "$URL/reminder?force=1" -w '\nHTTP %{http_code}\n'
-```
+nunca. Las dos viajan detrás del **mismo secreto**: no hay barrera nueva. Se disparan en el
+servidor, como el usuario `sigev`, con los comandos de `docs/infra/runbook.md`, 4.7; desde
+afuera ya no se puede.
 
 Qué esperar y qué cuidar:
 
@@ -582,6 +614,11 @@ Qué esperar y qué cuidar:
   período que corresponde al día en que se lo corre: perdido el aviso de septiembre y
   forzado en octubre, avisa octubre.
 
+De esa validación sale una **sonda que no corre nada**: con un valor que la aplicación no
+acepta, el devengo responde 400 si el secreto de la cabecera es el correcto y 401 si no,
+cualquier día y sin tocar la base. El script de despliegue la manda al final de cada
+despliegue, y así se entera si la cabecera y el archivo de entorno dejaron de coincidir.
+
 El resumen diario **no tiene escotilla**: corre todos los días y su ventana es el día
 anterior, así que forzarlo sería remandar lo mismo.
 
@@ -589,23 +626,44 @@ anterior, así que forzarlo sería remandar lo mismo.
 
 `src/app/api/cron/*/route.ts`, `src/lib/cron/auth.ts` (la guarda común, con comparación de
 tiempo constante), `src/lib/treasury/accrual.ts`, `src/lib/treasury/reminder.ts`,
-`src/lib/mp/reconcile.ts`, `src/lib/reports/retention.ts`. El crontab está en `docs/11`
-Parte H.
+`src/lib/mp/reconcile.ts`, `src/lib/reports/retention.ts`, `deploy/cron/sigev.crontab` y
+`tests/deploy-files.test.ts`. Qué responde cada tarea está en `docs/11` Parte H; los
+comandos, en `docs/infra/runbook.md`, 4.7.
 
 ---
 
 # 7. Backups
 
-## 7.1 Qué hace el script
+## 7.1 Qué hacen los scripts
 
-`scripts/backup.sh` corre a las 04:00 como root. Instala una trampa de error que dice **en
-qué línea** se cortó —sin ella un fallo a mitad de camino sale mudo salvo por el código de
-salida—; crea las tres carpetas si no existen; vuelca **tres bases** (la del sistema y otras
-dos aplicaciones del mismo servidor, que no tenían ningún otro backup); empaqueta las
-subidas y los recibos; cifra los cuatro archivos con GPG simétrico AES256 y borra los
-claros; los sube a Google Drive filtrando por el sello del día; poda local y remota a **30
-días**, la remota **acotada a los archivos cifrados**, porque sin ese filtro barrería
-cualquier archivo del destino; y escribe el sello `LAST_OK` con la fecha y hora UTC.
+Hay dos, y los dos los corre root desde copias propias en `/etc/sigev`: root no ejecuta
+nada de la carpeta de la aplicación, que el usuario `sigev` puede modificar.
+
+**El nocturno** (`deploy/backup/sigev-backup.sh`, instalado como `/etc/sigev/backup.sh`)
+corre a las 04:00. Todo lo que crea nace legible sólo por root, e instala una trampa de
+error que dice **en qué línea** se cortó —sin ella un fallo a mitad de camino sale mudo
+salvo por el código de salida—. Vuelca **tres bases** (la del sistema y las de otras dos
+aplicaciones del mismo servidor, que no tienen ningún otro backup) en una carpeta privada
+que se borra siempre al salir, las cifra con GPG simétrico AES256 y las sube a Google
+Drive. Recién después empaqueta las subidas y los recibos, los cifra y los sube. Poda local
+y remota a **30 días**, la remota **acotada a los archivos cifrados**, porque sin ese filtro
+barrería cualquier archivo del destino. Y escribe el sello `LAST_OK` con la fecha y hora
+UTC, legible por la aplicación.
+
+Tres decisiones del script que conviene conocer:
+
+- **Las bases van primero y se respaldan siempre.** Si falta la carpeta de subidas o la de
+  recibos, termina con error después de haber subido las bases y **sin** escribir el sello:
+  la pantalla de salud lo marca cuando pasan 26 horas sin un backup completo.
+- **No crea ninguna carpeta.** Como root, una carpeta nueva quedaría de root y la aplicación
+  perdería la escritura.
+- **En la carpeta de trabajo sólo quedan archivos cifrados.** La aplicación puede leer esa
+  carpeta, por el sello. Los volcados sin cifrar de las tres bases existen sólo mientras dura
+  la corrida, en una subcarpeta `.trabajo-*` de root que la aplicación no puede abrir y que
+  se borra siempre al salir.
+
+No tiene candado: dos corridas a la vez pisarían los mismos archivos. A mano se corre lejos
+de las 04:00. **El previo a cada despliegue** es el del capítulo 5.2.
 
 Ese sello es lo que lee la pantalla de salud, y por eso `BACKUP_DIR` tiene que apuntar
 exactamente a la carpeta que el script escribe. Si no está, el panel dice "sin configurar";
@@ -613,7 +671,9 @@ si apunta a otra carpeta, dice "sin rastro", que es peor porque parece un backup
 
 ## 7.2 Restaurar
 
-Para volver atrás un despliegue, el procedimiento de cuatro pasos del capítulo 5.4.
+Para restaurar la base del sistema desde un backup —el previo a un despliegue o el de una
+noche— y para recuperar archivos subidos, los procedimientos están en
+`docs/infra/runbook.md`, 4.8. El criterio es el del capítulo 5.4.
 
 Para una restauración completa hay un antecedente con una lección cara: el rearmado de la
 base del 22/08/2026 **perdió las actividades cargadas a mano**. De todas las tablas, sólo
@@ -627,7 +687,9 @@ vuelve a correr nunca**: no hay forma de des-importar.
 
 ## Dónde está en el código
 
-`scripts/backup.sh`, `src/lib/admin/health-backup.ts` (el lector del sello).
+`deploy/backup/sigev-backup.sh`, `deploy/backup/sigev-backup-predeploy.sh`,
+`src/lib/admin/health-backup.ts` (el lector del sello) y `tests/deploy-files.test.ts`, que
+corre los dos scripts con programas de mentira.
 
 ---
 
@@ -667,15 +729,15 @@ las dos horas abierta) y **Nunca corrió**.
 
 | Lo que dice la pantalla | Qué significa | Qué hacer |
 |---|---|---|
-| Devengo en "Nunca corrió" y ya pasó un día 1 | La línea del crontab falta o falló | Verificar el crontab; correr la escotilla (runbook 10.2) |
+| Devengo en "Nunca corrió" y ya pasó un día 1 | La línea del crontab de `sigev` falta o falló | Mirar el crontab y el log de la tarea; correr la escotilla (capítulo 10.2) |
 | Una tarea en "Terminó con errores" | Cerró en 207 | Abrir el resumen de la corrida, que dice qué ítem falló |
-| Una tarea en "Quedó colgada" | Empezó y el proceso murió | Revisar el log de PM2 de esa hora; volver a correrla si tiene escotilla |
-| Backup "sin configurar" | Falta `BACKUP_DIR` | Agregarla y reiniciar el proceso actualizando el entorno |
+| Una tarea en "Quedó colgada" | Empezó y el proceso murió | Revisar el log de la aplicación de esa hora; volver a correrla si tiene escotilla |
+| Backup "sin configurar" | Falta `BACKUP_DIR` | Agregarla y volver a desplegar: el script de despliegue la exige |
 | Backup "sin rastro" | La variable apunta a otra carpeta, o el script instalado es anterior al sello | Comprobar a mano que el archivo de sello exista antes de sacar conclusiones |
-| Backup "no se puede leer" | El sello está pero la aplicación no tiene permiso | Lo roto son los permisos de la pantalla, **no** el backup |
+| Backup "no se puede leer" | El sello está pero la aplicación no tiene permiso | Lo roto son los permisos de la pantalla, **no** el backup: la carpeta tiene que ser legible por el grupo `sigev` y el sello, por todos |
 | Bandeja con filas pendientes | Cobros que no se pudieron imputar | Resolverlos desde Tesorería → Sin conciliar; es trabajo normal, no una falla |
 | Firmas rechazadas en 24 h | El secreto del webhook no coincide con el panel de Mercado Pago | Cotejar las dos solapas del panel contra el archivo de entorno |
-| Avisos fallidos o recibos sin enviar | Fallos reales de envío, con su **código**, o envíos diferidos por el tope de correos | Reenviar desde la propia pantalla o desde el recibo (runbook 10.5) |
+| Avisos fallidos o recibos sin enviar | Fallos reales de envío, con su **código**, o envíos diferidos por el tope de correos | Reenviar desde la propia pantalla o desde el recibo (capítulo 10.5) |
 
 Un punto que ahorra un susto: **un bloqueo por lista blanca de correo no es un fallo**. Se
 cuenta aparte y no escribe fila roja. Si contara, en producción —donde la lista sigue
@@ -694,15 +756,18 @@ puesta— una sola corrida dejaría unas 160 filas rojas y la pantalla nacería 
 
 | Fuente | Comando o pantalla | Qué trae |
 |---|---|---|
-| Aplicación | `pm2 logs sigev --lines 50 --nostream` | Errores y avisos del servidor |
-| Tareas programadas | `/var/log/sigev-cron.log` | La respuesta cruda de cada corrida |
+| Aplicación | `sudo -u sigev -H bash -lc 'pm2 logs sigev --lines 50 --nostream'` | Errores y avisos del servidor |
+| Tareas programadas | Los archivos `cron-*.log` de `/srv/sigev/logs/`, uno por tarea | Dos líneas por corrida: la fecha, y la respuesta con su código |
+| Backup nocturno | `/var/log/sigev-backup.log` | Por noche, `[backup] OK` con la fecha; si se cortó, `[backup] FAILED at line …`, con el motivo o el error del paso que falló |
+| Despliegues | Los archivos `sigev-deploy-*.log` de `/root/` | La salida entera de cada despliegue |
 | Corridas | Pantalla de salud, o la tabla `cron_runs` | Cada corrida efectiva con su resumen |
 | Webhooks | Tabla `webhook_events` | **Todo** aviso crudo recibido, con asunto, cuerpo, resultado y error |
 | Avisos por correo | Tabla `notifications` | Estado de cada correo y el código del fallo |
 | Auditoría | Tabla `audit_log` | Acciones sensibles: actor, entidad y detalle |
 
-La rotación de logs de PM2 figuraba como **no instalada** en `docs/09` (17/08/2026), sin
-confirmación posterior. Tampoco hay panel de espacio en disco.
+El PM2 de `sigev` tiene su propio rotador de logs (10 MB por archivo, diez archivos). Los
+logs de las tareas no rotan: son dos líneas por corrida. No hay panel de espacio en disco.
+Todos los comandos están en `docs/infra/runbook.md`, 4.4.
 
 ## 9.2 Qué no va a aparecer en los logs
 
@@ -723,7 +788,7 @@ objetos de error**.
 ## 9.3 El 403 que no deja rastro
 
 **Síntoma**: una subida falla con un mensaje genérico de respuesta inesperada y un 403 en la
-consola del navegador, y en el servidor **no aparece nada**: el log de PM2 ni registra el
+consola del navegador, y en el servidor **no aparece nada**: el log de la aplicación ni registra el
 pedido.
 
 **Reconocerlo en diez segundos**: las cabeceras traen el servidor de Cloudflare y su
@@ -789,27 +854,19 @@ devengo de madrugada abortaría por falta de monto.
 
 ## 10.2 Correr un devengo o un recordatorio perdido
 
-```bash
-export S=$(cat /root/.sigev-cron-secret)
-export URL=https://vecinalciudadela.ar/api/cron
-curl -sS -X POST -H "Authorization: Bearer $S" "$URL/accrual?force=1" -w '\nHTTP %{http_code}\n'
-```
+Los comandos son las dos escotillas de `docs/infra/runbook.md`, 4.7. Se corren en el
+servidor, como el usuario `sigev`: desde afuera, Nginx contesta 404 a `/api/cron/`.
 
-1. Esperar 200 y un resumen con el forzado en verdadero.
+1. Esperar 200 y un resumen con el forzado en verdadero, en el log de la tarea.
 2. Comprobar en la pantalla de salud que el devengo pasó de "nunca corrió" a su última
    corrida.
 3. Volver a correrlo no duplica nada: la segunda vez crea cero cuotas.
-4. Para el recordatorio, la misma llamada contra `/reminder`. Avisa por el período que
-   corresponde **al día en que se lo corre**: un aviso perdido de un mes no se recupera al
-   mes siguiente.
+4. Para el recordatorio, la otra escotilla. Avisa por el período que corresponde **al día
+   en que se lo corre**: un aviso perdido de un mes no se recupera al mes siguiente.
 
 ## 10.3 Correr la conciliación a mano
 
-```bash
-export S=$(cat /root/.sigev-cron-secret)
-curl -sS -X POST -H "Authorization: Bearer $S" \
-  https://vecinalciudadela.ar/api/cron/reconcile -w '\nHTTP %{http_code}\n'
-```
+El comando está en `docs/infra/runbook.md`, 4.7 ("Correr una tarea a mano").
 
 1. **200** con la lista de errores vacía es lo esperado; **207** significa que corrió entera
    pero algo falló.
@@ -849,27 +906,29 @@ curl -sS -X POST -H "Authorization: Bearer $S" \
 
 Pendiente operativo anotado del Módulo 6.
 
-1. En el servidor, primero en seco: `npx tsx scripts/fix-withdrawal-reasons.ts`.
+1. En el servidor, como el usuario `sigev` y desde la carpeta de la aplicación, primero en
+   seco. Los dos comandos están en `docs/infra/runbook.md`, 4.10; root no corre scripts del
+   repositorio.
 2. Leer el informe: toca **dos columnas** y sólo de socios ya dados de baja, no cambia el
    estado societario de nadie —lo reporta como discrepancia— y **nunca apaga** un bloqueo de
    reingreso.
-3. Aplicar con `--apply`.
+3. Aplicar con `--apply`, con el backup previo antes.
 4. Por qué importa: un socio expulsado con motivo "mora" pasaría la puerta del alta pública.
 
 ## 10.7 Lanzar al público
 
 **Borrar la lista blanca de correo es un paso manual** y no ocurre solo.
 
-1. **Borrar `EMAIL_ALLOWLIST`** del archivo de entorno del servidor y reiniciar el proceso
-   actualizando el entorno. Mientras siga definida, ningún correo sale fuera de la lista, y
-   eso incluye recordatorios y el resumen diario.
+1. **Borrar `EMAIL_ALLOWLIST`** del archivo de entorno del servidor y volver a desplegar
+   (`docs/infra/runbook.md`, 4.6). Mientras siga definida, ningún correo sale fuera de la
+   lista, y eso incluye recordatorios y el resumen diario.
 2. **Cargar `digest_recipients`** en Configuración → Avisos con la dirección de la Comisión.
    Vacío significa que el resumen no se manda a nadie y la corrida igual cierra en verde.
 3. **Prender `colaborador_habilitado`** el día que la Inspección General de Justicia
    oficialice el estatuto reformado. Hasta entonces, apagada.
-4. Verificar que el archivo de entorno del servidor no pida las cuentas de prueba:
-   `grep -n 'SEED_TEST_USERS\|SEED_ALLOW_TEST_USERS' /root/dev/ciudadela/.env` no debe
-   devolver el opt-in, y a lo sumo la otra variable en falso (`docs/10` §4.0).
+4. Verificar que el archivo de entorno del servidor no pida las cuentas de prueba, con la
+   comprobación de `docs/infra/runbook.md`, 4.6: no debe aparecer el opt-in, y a lo sumo la
+   otra variable en falso (`docs/10` §4.0).
 5. Correr la verificación post-despliegue del capítulo 5.3.
 
 ## Dónde está en el código
@@ -892,9 +951,10 @@ historia; `docs/07` trae los módulos con sus criterios de aceptación y el chec
 lanzamiento; `docs/09` es el relevamiento del servidor del 17/08/2026, con varios puntos
 pendientes sin confirmación posterior.
 
-`docs/10-runbook-dominio-produccion.md` es **la fuente de todos los comandos de servidor de
-este documento**: §3 variables, §4.0 la comprobación previa al primer despliegue, §4.1
-despliegue y restauración, §4.2 rearmado, §4.3 las cinco reglas, §4.5 a §4.11 las
-verificaciones por fase, §4.6 la verificación general y §4.8 el bloqueo de Cloudflare. Y
-`docs/11-preparacion-mp-sandbox-turnstile.md`, Parte H el crontab y las dos escotillas,
-Parte J el entorno de prueba de Mercado Pago.
+`docs/infra/runbook.md` es **la fuente de todos los comandos de servidor de este
+documento**: dónde queda cada cosa, desplegar, volver atrás, los logs, el archivo de
+entorno, las tareas programadas, los backups y Nginx. `docs/10-runbook-dominio-produccion.md`
+conserva la historia del dominio y lo propio de cada despliegue: §3 variables, §4.2 el
+rearmado, §4.3 las reglas, §4.4 a §4.11 las verificaciones por fase, §4.6 la verificación
+general y §4.8 el bloqueo de Cloudflare. Y `docs/11-preparacion-mp-sandbox-turnstile.md`:
+Parte H, qué responde cada tarea programada; Parte J, el entorno de prueba de Mercado Pago.

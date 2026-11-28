@@ -629,8 +629,8 @@ define — borrarla es un paso del checklist de lanzamiento de `docs/07`.
 
 `POST /api/cron/applications`, protegido por `Authorization: Bearer
 ${CRON_SECRET}` (comparación timing-safe; sin la variable el endpoint responde
-503). Lo dispara el crontab del VPS, no la app (`docs/03`, bloque copiable en
-`docs/11`). Cada corrida:
+503). Lo dispara el crontab del usuario `sigev`, no la app (`deploy/cron/sigev.crontab`;
+cómo se instala y cómo se corre a mano: `docs/infra/runbook.md`, 4.7). Cada corrida:
 
 1. **Recordatorio de pago** — solicitudes en `pending_payment` creadas hace 3 días
    o más y sin recordatorio previo: email con el enlace de retome, y se sella la

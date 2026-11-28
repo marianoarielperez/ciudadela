@@ -1,5 +1,5 @@
-// POST /api/cron/accrual — lo dispara el crontab del VPS todos los días a las
-// 00:30 (docs/11, crontab final de 6 líneas). ACTÚA sólo el día 1: la decisión
+// POST /api/cron/accrual — lo dispara el crontab del usuario `sigev` todos los días a
+// las 00:30 (deploy/cron/sigev.crontab). ACTÚA sólo el día 1: la decisión
 // vive en el módulo (`accrualCron.willAct()`), no acá, y un día que no
 // corresponde NO abre fila en `cron_runs` — /admin/salud muestra la última
 // corrida EFECTIVA, así que una fila vacía por día sería ruido que tapa la señal.
