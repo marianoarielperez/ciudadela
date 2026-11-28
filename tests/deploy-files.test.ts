@@ -905,3 +905,45 @@ ${INFORMAR_ENSAYO}`;
     },
   );
 });
+
+// ───────────────────────────── Nginx ─────────────────────────────
+
+describe("deploy/nginx/vecinalciudadela.ar.conf", () => {
+  const conf = () => leer("deploy", "nginx", "vecinalciudadela.ar.conf");
+  /** El cuerpo de una location, sin comentarios. */
+  const location = (ruta: string) => {
+    const desde = conf().indexOf(`    location ${ruta} {\n`);
+    return desde < 0 ? undefined : sinComentarios(conf().slice(desde, conf().indexOf("\n    }\n", desde)));
+  };
+
+  it("las tareas programadas no se alcanzan desde internet: /api/cron/ devuelve 404 sin pasar por la app", () => {
+    expect(location("/api/cron/")).toBeDefined();
+    expect(location("/api/cron/")).toContain("return 404;");
+    expect(location("/api/cron/")).not.toContain("proxy_pass");
+    // Antes de location /, dentro del server del dominio.
+    expect(conf().indexOf("location /api/cron/ {")).toBeGreaterThan(conf().indexOf("server_name vecinalciudadela.ar;"));
+    expect(conf().indexOf("location /api/cron/ {")).toBeLessThan(conf().indexOf("location / {"));
+  });
+
+  it("todo lo demás, también el aviso de Mercado Pago (/api/webhooks/mp), lo atiende location / hacia 127.0.0.1:3006", () => {
+    expect(conf().match(/^\s*location\s/gm)).toHaveLength(2);
+    expect(location("/")).toContain("proxy_pass http://127.0.0.1:3006;");
+    expect(conf().match(/proxy_pass /g)).toHaveLength(1);
+  });
+
+  it("siguen las cabeceras que lee la app: X-Real-IP, X-Forwarded-Proto https y la de Cloudflare vaciada", () => {
+    // El limitador del ingreso y la auditoría leen x-real-ip.
+    expect(location("/")).toMatch(/proxy_set_header X-Real-IP\s+\$remote_addr;/);
+    expect(location("/")).toContain('proxy_set_header CF-Connecting-IP "";');
+    expect(location("/")).toMatch(/proxy_set_header X-Forwarded-Proto https;/);
+    expect(location("/")).toMatch(/proxy_set_header Host\s+\$host;/);
+    expect(conf()).toContain("real_ip_header CF-Connecting-IP;");
+    expect(conf().match(/^\s*set_real_ip_from /gm)).toHaveLength(22);
+  });
+
+  it("usa la sintaxis de Nginx 1.18 para HTTP/2 y no se declara servidor por defecto", () => {
+    expect(conf().match(/listen 443 ssl http2;/g)).toHaveLength(2);
+    expect(conf()).not.toMatch(/http2 on;|default_server/);
+    expect(conf()).toContain("client_max_body_size 15M;");
+  });
+});
