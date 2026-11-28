@@ -52,7 +52,7 @@ Lo que sigue siendo compartido con otros sistemas: la MariaDB, Nginx (una recarg
 
 ### 1.3 Cómo se leen los bloques
 
-- Cada bloque dice en su primera línea dónde se corre. "En el servidor, como root" se pega en una sesión `ssh vps-ciudadela`, o se manda entero desde Git Bash con `ssh vps-ciudadela 'bash -s' <<'FIN'` al principio y `FIN` sola en la última línea. "En la PC, en Git Bash" se corre en la PC.
+- Cada bloque dice en su primera línea dónde se corre. "En el servidor, como root" se pega en una sesión `ssh vps-ciudadela`, o se manda entero desde Git Bash con `ssh vps-ciudadela 'bash -s' <<'FIN'` al principio y `FIN` sola en la última línea. Nunca como argumento de `ssh` (`ssh vps-ciudadela '…'`): los bloques que miran si hay un despliegue o un backup en curso se encontrarían a sí mismos y frenarían siempre. "En la PC, en Git Bash" se corre en la PC.
 - Cada envío con `ssh vps-ciudadela 'bash -s'` es una consola nueva: una variable definida en un envío no existe en el siguiente. Por eso cada bloque define lo que usa.
 - Si un bloque muestra un error o una línea que empieza con `FRENAR`, no se sigue con el siguiente: se lee el mensaje y se avisa.
 - Una palabra en mayúsculas que empieza con `PEGAR_`, o una fecha `AAAA-MM-DD` (o un mes `AAAA-MM`), es lo único que se edita a mano en un bloque, y va siempre arriba, en su propia línea. Pegado sin editar, un bloque así frena sin hacer nada. Ningún bloque lleva un texto entre `<` y `>` para completar: bash los lee como redirecciones.
@@ -87,11 +87,11 @@ Un despliegue normal no cambia nada en la foto. Cualquier diferencia que no sea 
 
 Es el procedimiento con el que SIGeV pasa del PM2 de root a su usuario propio, tal como lo aprobó Mariano el 28/11/2026 (`docs/superpowers/specs/2026-11-27-mudanza-sigev-design.md`; cuando esta sección dice "el diseño", es esa spec). Las fases 0 y de la A a la G se pueden hacer el día del corte; el paso A1 y el primer bloque de A2 pueden hacerse antes (spec, sección 13); la H, a los 7 días. Hecha la fase H, esta sección queda como historia: la operación de todos los días es la sección 4.
 
-Donde esta sección dice que una fase lleva el OK de Mariano, vale lo que él decidió el 28/11/2026, después de aprobar el diseño (sección 13 de la spec): mientras todo dé verde, las fases avanzan sin esperar ese OK, con un aviso suyo en cada una. Lo que solo él puede hacer sí lo espera (pegar la clave en GitHub en A2, probar el panel en B5, y todo lo de la fase H), y del corte en adelante se hace con él presente. Si algo no da verde, se frena y se le avisa.
+Donde esta sección dice que una fase lleva el OK de Mariano, vale lo que él decidió el 28/11/2026, después de aprobar el diseño (sección 13 de la spec): mientras todo dé verde, la fase 0, el paso A1 y el primer bloque de A2 avanzan sin esperarlo, con un aviso a su teléfono. Desde que pega la clave en GitHub (A2) Mariano está presente, y el resto se hace con él: las fases siguen avanzando en verde con un aviso en cada una, **salvo tres cosas, que esperan su sí en el momento**: la fase C (`pm2 delete` y `pm2 save` en el PM2 de root: "explícito y aparte"), E3 (el crontab de root) y todo lo de la fase H. Lo que solo él puede hacer también lo espera (pegar la clave en A2, probar el panel en B5). Si algo no da verde, se frena y se le avisa.
 
 ### 3.0 Cómo se leen los bloques
 
-- Cada bloque dice en su primera línea dónde se corre. "En el servidor, como root" se pega en una sesión `ssh vps-ciudadela`, o se manda entero desde Git Bash con `ssh vps-ciudadela 'bash -s' <<'FIN'` al principio y `FIN` sola en la última línea (así no queda nada guardado en el servidor). "En la PC, en Git Bash" se corre en la PC.
+- Cada bloque dice en su primera línea dónde se corre. "En el servidor, como root" se pega en una sesión `ssh vps-ciudadela`, o se manda entero desde Git Bash con `ssh vps-ciudadela 'bash -s' <<'FIN'` al principio y `FIN` sola en la última línea (así no queda nada guardado en el servidor). Nunca como argumento de `ssh` (`ssh vps-ciudadela '…'`): los bloques que miran si hay un despliegue o un backup en curso se encontrarían a sí mismos y frenarían siempre. "En la PC, en Git Bash" se corre en la PC.
 - Los bloques que cambian algo van entre `( set -e ... )`: se detienen en el primer comando que falla y no siguen a ciegas. Si un bloque muestra un error o una línea que empieza con `FRENAR:`, no se sigue con el siguiente: se lee el mensaje y se avisa. Los que crean algo frenan si ya existe. Un bloque así se pega suelto: nunca seguido de `&&` o de `||`, ni dentro de un `if`, porque ahí bash ignora el `set -e` de adentro y el bloque no frena.
 - Cada envío con `ssh vps-ciudadela 'bash -s'` es una consola nueva: una variable definida en un envío no existe en el siguiente. Por eso cada bloque define lo que usa.
 - Lo que tarda minutos, o no se puede cortar a la mitad, corre desprendido de la sesión, con `nohup` y su salida en un log de `/root` que se sigue con `tail`: la instalación y la compilación (A6), el corte (B1 a B4), el despliegue (D) y el backup a mano (E1). Si la sesión se corta (la luz, la red, o el tope de tiempo de la herramienta que manda los bloques, que por defecto es de 2 minutos), lo que estaba corriendo sigue hasta el final. Para eso, A6 y el corte quedan guardados en un archivo de root (`/root/sigev-a6.sh` y `/root/sigev-corte.sh`), que se borra en la fase H.
@@ -777,9 +777,20 @@ Corre el backup previo y el script de despliegue nuevo sobre el mismo commit. Pr
 
 El despliegue corre con `nohup` y su salida va a un log en `/root`, como hace drmartin (bitácora del 17/11 al 19/11/2026): si se corta la luz o la sesión SSH, el despliegue sigue igual hasta el final, en vez de cortarse a la mitad, que es justo cuando el sitio queda roto. `< /dev/null` hace que no lea nada de la sesión. El log no tiene secretos: el script nunca muestra el `.env`.
 
+El bloque es el de desplegar de 4.1 del runbook, tal cual, y frena solo: antes de cambiar nada, y antes del backup previo (que va adentro del bloque: no se corre aparte), termina en `FRENAR` si es día 1, si está a menos de 30 minutos de una tarea programada, si `/srv/sigev/app` no está en `main` (lo está desde el clon de A2) o si ya hay un despliegue en curso.
+
 ```bash
 # En el servidor, como root (el despliegue corre como sigev).
 ( set -e
+  if [ "$(date +%d)" = 01 ]; then echo "FRENAR: hoy es día 1: no se despliega (no se cambió nada)"; exit 1; fi
+  M=$((10#$(date +%H)*60 + 10#$(date +%M)))
+  for t in 30 197 240 450 485 600; do
+    d=$((t-M)); if [ "$d" -lt 0 ]; then d=$((-d)); fi
+    if [ "$d" -gt 720 ]; then d=$((1440-d)); fi
+    if [ "$d" -lt 30 ]; then echo "FRENAR: es a $d minutos de una tarea programada (tienen que ser 30 o más; no se cambió nada)"; exit 1; fi
+  done
+  [ "$(sudo -u sigev -H git -C /srv/sigev/app symbolic-ref -q --short HEAD || true)" = main ] || { echo "FRENAR: /srv/sigev/app no está en main (quedó así de una vuelta atrás): para volver, el segundo bloque de 4.2 (no se cambió nada)"; exit 1; }
+  if pgrep -f '[d]eploy/scripts/deploy.sh' >/dev/null; then echo "FRENAR: ya hay un despliegue en curso (no se cambió nada)"; exit 1; fi
   /etc/sigev/backup-predeploy.sh
   L=/root/sigev-deploy-$(date +%F-%H%M%S).log
   nohup sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh > "$L" 2>&1 < /dev/null &
@@ -814,6 +825,8 @@ Mientras no se haga esta fase, las tareas siguen andando: las del crontab de roo
 # En el servidor, como root. Solo si E no se va a hacer antes de las 04:00.
 chgrp root /var/sigev/backups && stat -c '%a %U:%G %n' /var/sigev/backups     # 750 root:root
 ```
+
+Mientras la carpeta esté así, `deploy.sh` frena antes de cambiar nada (`sigev` no puede leer la carpeta de `BACKUP_DIR`). Si hay que desplegar (la fase D, por ejemplo), se le devuelve la lectura con el bloque de abajo, se despliega y, si E sigue sin hacerse, se le vuelve a sacar antes de las 04:00.
 
 ```bash
 # En el servidor, como root. Al empezar E, solo si se corrió el bloque de arriba.
@@ -908,7 +921,7 @@ Primero se vuelven a correr los dos primeros bloques de A8 (el crontab de `sigev
 )
 ```
 
-Riesgo: medio, por ser el crontab de root. Comprobación: el de `sigev` dice las cinco líneas de `deploy/cron/sigev.crontab`; el de root, solo la línea del backup con `/etc/sigev/backup.sh`; ningún `.gpg` fuera de `600`. Vuelta atrás (desde ese momento el backup de las 04:00 vuelve a ser el viejo, y vuelve a valer la regla de arriba sobre la lectura de `/var/sigev/backups`):
+Riesgo: medio, por ser el crontab de root. Comprobación: el de `sigev` dice las cinco líneas de `deploy/cron/sigev.crontab`; el de root, solo la línea del backup con `/etc/sigev/backup.sh`; ningún `.gpg` fuera de `600`. Vuelta atrás (desde ese momento el backup de las 04:00 vuelve a ser el viejo, y vuelve a valer la regla de arriba sobre la lectura de `/var/sigev/backups`; mientras `sigev` no la tenga, `deploy.sh` frena sin cambiar nada):
 
 ```bash
 # En el servidor, como root.
@@ -988,6 +1001,8 @@ find /etc/nginx \( -type f -o -type l \) -newermt "$T" -print      # nada: nadie
 
 Sirve si muestra una hora creíble (la de la última recarga anotada en la bitácora, o posterior) y el `find` no da error. Si lista algo, hay cambios de otro sin recargar: frenar y avisar a Mariano. Si no sirve (no encuentra el proceso, la hora no es creíble o el `find` no la entiende), en F2 y en F4 la guarda se reemplaza por una comparación a ojo: la hora de la última recarga se mira en `journalctl -u nginx -n 20 --no-pager`, y se corre `find /etc/nginx \( -type f -o -type l \) -newermt '<fecha y hora de la última recarga>' -print`.
 
+Lo que la guarda no ve: un enlace quitado de `sites-enabled` sin recargar (no deja ningún archivo más nuevo).
+
 #### F1. Medir antes
 
 ```bash
@@ -1039,7 +1054,7 @@ Si terminó en `OK`, con el OK de Mariano se recarga. Antes, la guarda de F0: lo
 
 Si en F0 el comando no sirvió, este bloque no se usa: se hace la comparación a ojo de F0 y, si lo único que aparece es `/etc/nginx/sites-available/vecinalciudadela.ar`, se corre `nginx -t && systemctl reload nginx`.
 
-Riesgo: bajo; la única diferencia es la `location` nueva. Desde F2, volver al crontab viejo de root (la vuelta atrás de E) exige volver atrás F2 primero: las líneas viejas llaman por `https://vecinalciudadela.ar/api/cron/...`, y Nginx les contestaría 404. Vuelta atrás después de recargar: el bloque elige sola la copia anterior más nueva (`ls -t /root/sigev-vecinalciudadela.ar.conf.anterior-*` las lista, la más nueva primero), frena si no hay ninguna, y recarga solo si `nginx -t` pasa; si no pasa, deja instalado el archivo que estaba (un archivo que no pasa `nginx -t` le impediría recargar a todos los sitios del servidor).
+Riesgo: bajo; la única diferencia es la `location` nueva. Desde F2, volver al crontab viejo de root (la vuelta atrás de E) exige volver atrás F2 primero: las líneas viejas llaman por `https://vecinalciudadela.ar/api/cron/...`, y Nginx les contestaría 404. Vuelta atrás después de recargar: se corre el bloque de la vuelta atrás de 4.9 del runbook, que hace lo mismo que el de abajo y además, antes de tocar nada, corre la guarda de cambios de otros sin recargar que se pide antes de cada recarga. El de abajo queda como referencia: elige sola la copia anterior más nueva (`ls -t /root/sigev-vecinalciudadela.ar.conf.anterior-*` las lista, la más nueva primero), frena si no hay ninguna, y recarga solo si `nginx -t` pasa; si no pasa, deja instalado el archivo que estaba (un archivo que no pasa `nginx -t` le impediría recargar a todos los sitios del servidor).
 
 ```bash
 # En el servidor, como root. Vuelve a la anterior más nueva.
@@ -1278,7 +1293,7 @@ Según hasta qué fase se llegó. Los comandos completos están en cada paso de 
 | Fase B, antes de la C | Si la app nueva no contesta en el corte, el script vuelve solo al viejo. A mano (si el problema aparece en B5 o en B6): el bloque de vuelta atrás de la fase B, que saca la app del PM2 de `sigev`, borra la lista guardada de ese PM2 y corre, como root, `pm2 start sigev`; comprobar 200. No hace falta apagar `pm2-sigev`. Los dueños nuevos de `/var/sigev` no molestan a root. Un segundo intento de corte es volver a correr el script del corte. | Segundos | Unos segundos a mano; de 1 a 2 minutos si el script vuelve solo |
 | Fase C hecha | El bloque de vuelta atrás de la fase C: igual que el de B, pero el viejo se vuelve a crear con `cd /root/dev/ciudadela && pm2 start npm --name sigev -- start`. Para que el viejo sobreviva a un reinicio, otro `pm2 save` de root con OK. | Segundos | Unos segundos |
 | Fase D falló | Corregir y volver a correr `deploy.sh`, o volver al viejo como en la fila de la fase C. | De segundos a minutos | El sitio puede estar roto hasta que termine un despliegue o se vuelva al viejo |
-| Fase E hecha | `crontab /root/crontab-root.antes-mudanza-sigev` y `sudo -u sigev crontab -r`. Si la fase F ya se hizo, antes hay que deshacer F2: las líneas viejas llaman por `https://vecinalciudadela.ar` y Nginx les contestaría 404. Con el script viejo de vuelta, antes de las 04:00 se le saca a `sigev` la lectura de la carpeta de backups (`chgrp root /var/sigev/backups`). | Segundos | No |
+| Fase E hecha | `crontab /root/crontab-root.antes-mudanza-sigev` y `sudo -u sigev crontab -r`. Si la fase F ya se hizo, antes hay que deshacer F2: las líneas viejas llaman por `https://vecinalciudadela.ar` y Nginx les contestaría 404. Con el script viejo de vuelta, antes de las 04:00 se le saca a `sigev` la lectura de la carpeta de backups (`chgrp root /var/sigev/backups`); mientras no la tenga, `deploy.sh` frena sin cambiar nada y para desplegar hay que devolvérsela (fase E). | Segundos | No |
 | Fase F hecha | `install` del `vecinalciudadela.ar` anterior y `ln -s` del enlace de `sigev.redaccion.ar`, cada uno con `nginx -t` y `systemctl reload nginx`. | Un minuto | No |
 | Fase H hecha | No tiene vuelta atrás: la carpeta vieja y su clave ya no existen. Volver a la estructura vieja exigiría rehacerla desde cero. | | |
 
@@ -1387,7 +1402,7 @@ sudo -u sigev -H git -C /srv/sigev/app reflog -5                               #
 )
 ```
 
-Se sigue con el mismo `tail` de 4.1. Volver a la versión normal ya no es una emergencia: el bloque frena sin cambiar nada si hay un despliegue en curso, si es día 1 o si está a menos de 30 minutos de una tarea programada. A diferencia del de 4.1, no pide que `/srv/sigev/app` esté en `main`: es el que lo vuelve a poner ahí.
+Si dice que ya existe un backup de este mismo minuto, no se cambió nada: se espera un minuto y se vuelve a correr. Se sigue con el mismo `tail` de 4.1. Volver a la versión normal ya no es una emergencia: el bloque frena sin cambiar nada si hay un despliegue en curso, si es día 1 o si está a menos de 30 minutos de una tarea programada. A diferencia del de 4.1, no pide que `/srv/sigev/app` esté en `main`: es el que lo vuelve a poner ahí.
 
 ```bash
 # En el servidor, como root (corre como sigev).
@@ -1441,7 +1456,7 @@ sudo -u sigev -H bash -lc 'pm2 logs sigev --lines 200 --nostream'              #
 sudo -u sigev -H bash -lc 'pm2 logs sigev --err --lines 50 --nostream'         # solo los errores
 for t in accrual reconcile digest applications reminder; do echo "== $t"; sudo -u sigev -H tail -n 4 "/srv/sigev/logs/cron-$t.log"; done
 grep '\[backup\]' /var/log/sigev-backup.log | tail -n 5                        # el backup de cada noche
-grep -F 'vecinalciudadela.ar' /var/log/nginx/error.log | tail -n 50            # los errores de Nginx de este sitio
+grep -F 'vecinalciudadela.ar' /var/log/nginx/error.log | tail -n 50 | sed -E 's/, client: .*$//'            # los errores de Nginx de este sitio, sin la dirección del visitante ni la URL
 ls -t /root/sigev-deploy-*.log | head -n 3                                     # los últimos despliegues
 ```
 
@@ -1578,7 +1593,7 @@ Un `[401]` en la primera quiere decir que la cabecera y `CRON_SECRET` del `.env`
 
 #### Correr una tarea a mano
 
-Como la correría el crontab, como `sigev` y dejando su log. Sirve para las tres tareas que actúan todos los días. **Ojo**: `reconcile` habla con Mercado Pago y registra los pagos que recupera, y `digest` manda el resumen de verdad si hubo novedades.
+Como la correría el crontab, como `sigev` y dejando su log. Sirve para las tres tareas que actúan todos los días. **Ojo**: `reconcile` habla con Mercado Pago y registra los pagos que recupera, y `digest` manda el resumen de verdad si hubo novedades. **Con el OK de Mariano**: correr una tarea a mano no es un despliegue, y "Despliegue sin esperar a Mariano" no lo cubre.
 
 ```bash
 # En el servidor, como root (corre como sigev). TAREA: reconcile, applications o digest.
@@ -1597,7 +1612,7 @@ Como la correría el crontab, como `sigev` y dejando su log. Sirve para las tres
 
 #### Las dos escotillas: el devengo y el recordatorio
 
-`accrual` y `reminder` actúan un solo día del mes. Si esa corrida se perdió, `?force=1` la dispara cualquier día. **Actúan de verdad**: el devengo crea las cuotas del mes vencido y el recordatorio manda correos. Volver a correrlos no duplica nada (`docs/11` Parte H explica qué esperar de cada uno).
+`accrual` y `reminder` actúan un solo día del mes. Si esa corrida se perdió, `?force=1` la dispara cualquier día. **Actúan de verdad**: el devengo crea las cuotas del mes vencido y el recordatorio manda correos. **Solo con el OK de Mariano.** Volver a correrlos no duplica nada (`docs/11` Parte H explica qué esperar de cada uno).
 
 ```bash
 # En el servidor, como root (corre como sigev). El devengo perdido.
@@ -1936,7 +1951,7 @@ Si terminó en `OK`, se recarga. Antes, la guarda: lo único que cambió en `/et
 )
 ```
 
-La comparación a ojo, si la guarda no sirve: la hora de la última recarga se mira en `journalctl -u nginx -n 20 --no-pager`, y se corre `find /etc/nginx \( -type f -o -type l \) -newermt '<fecha y hora de la última recarga>' -print`, que tiene que listar solo el archivo de SIGeV. Recién entonces, `nginx -t && systemctl reload nginx`.
+La comparación a ojo, si la guarda no sirve: la hora de la última recarga se mira en `journalctl -u nginx -n 20 --no-pager`, y se corre `find /etc/nginx \( -type f -o -type l \) -newermt '<fecha y hora de la última recarga>' -print`, que tiene que listar solo el archivo de SIGeV. Recién entonces, `nginx -t && systemctl reload nginx`. Lo que la guarda no ve: un enlace quitado de `sites-enabled` sin recargar (no deja ningún archivo más nuevo).
 
 Después se comprueba, y se saca la foto de después: los demás sitios tienen que responder igual que en la de antes.
 
@@ -1990,7 +2005,7 @@ Siempre como `sigev` y desde la carpeta de la app; **root nunca los corre** (reg
 )
 ```
 
-Un script que escribe en la base lleva antes el backup previo (`/etc/sigev/backup-predeploy.sh`). Si la salida nombra socios, se lee en el servidor: al chat van cantidades, estados e ids.
+Un script que escribe en la base va **con el OK de Mariano** y lleva antes el backup previo (`/etc/sigev/backup-predeploy.sh`). Si la salida nombra socios, se lee en el servidor: al chat van cantidades, estados e ids.
 
 El que sigue pendiente desde el Módulo 6 es `scripts/fix-withdrawal-reasons.ts` (manual T3, §10.6). Primero en seco, que no cambia nada:
 

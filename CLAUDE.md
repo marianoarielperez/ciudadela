@@ -796,17 +796,18 @@ La **mudanza de SIGeV a un usuario propio** (spec `2026-11-27-mudanza-sigev-desi
 tiene mergeado todo lo del repo: `deploy/` (la configuración de PM2, el crontab, el script
 de despliegue, los dos scripts de backup y el archivo de Nginx), `docs/infra/runbook.md`
 y `tests/deploy-files.test.ts`. Es lo único de este apartado que no está desplegado.
-**Las fases del servidor (0 y de la A a la H) se anotan en la bitácora del kit
-(`C:\git\vps-contabo\bitacora.md`) al hacerlas, y acá al cerrar la mudanza; mientras este
-párrafo no diga otra cosa, están pendientes.** Hasta que el corte (fase B) esté anotado,
+**Qué fases del servidor (0 y de la A a la H) están hechas lo dice la bitácora del kit
+(`C:\git\vps-contabo\bitacora.md`), donde se anotan al hacerlas; este párrafo se actualiza
+al cerrar la mudanza.** Hasta que el corte (fase B) esté anotado en la bitácora,
 producción sigue en el PM2 de root, la sección 4 del runbook todavía no rige, y lo que
 este archivo y `docs/proceso-de-trabajo.md` dicen del usuario `sigev` es cómo va a quedar.
-Hasta que la fase D esté anotada con su `Listo:`, no rige "Despliegue sin esperar a
-Mariano": vale el freno 2, y ninguna sesión une ni despliega nada fuera de la mudanza (que
-sigue sus propias reglas: runbook, sección 3). Y desde la unión a `main`, pase lo que pase
-con la mudanza, nadie corre `git pull` ni despliega en `/root/dev/ciudadela`: `main` ya no
-tiene `deploy.sh` ni `scripts/backup.sh`, y traerlos ahí borraría el script que el crontab
-de root corre a las 04:00 hasta la fase E (spec §13.9).
+Hasta que la fase D esté anotada en la bitácora con su `Listo:`, no rige "Despliegue sin
+esperar a Mariano": vale el freno 2, y ninguna sesión une ni despliega nada fuera de la
+mudanza (que sigue sus propias reglas: runbook, sección 3). Y desde la unión a `main`,
+pase lo que pase con la mudanza, nadie corre `git pull` ni despliega en
+`/root/dev/ciudadela`: `main` ya no tiene `deploy.sh` ni `scripts/backup.sh`, y traerlos
+ahí borraría el script que el crontab de root corre a las 04:00 hasta la fase E (spec
+§13.9).
 
 Verificación real pendiente de la 4B: el **débito del socio 14 del 10/09/2026** tiene
 que entrar solo. (`GET /v1/payments/search` **sí indexa en producción** — quedó

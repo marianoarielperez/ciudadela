@@ -22,12 +22,12 @@ El 28/11/2026, después de aprobar la spec, Mariano escribió en la sesión de l
 
 Qué quiere decir para este plan (es lo mismo que dice la spec, sección 13, punto 1):
 
-- **Avanza sin esperar su OK, mientras todo esté en verde:** el turno de código (Parte 1), la verificación completa (Tarea 12), la unión a `main` (Tarea 13) y las fases del servidor (Parte 2 y fase G). Donde la spec o el runbook dicen que una fase lleva "un OK de Mariano", vale esto.
+- **Avanza sin esperar su OK, mientras todo esté en verde:** el turno de código (Parte 1), la verificación completa (Tarea 12), la unión a `main` (Tarea 13) y las fases del servidor (Parte 2 y fase G). Donde la spec o el runbook dicen que una fase lleva "un OK de Mariano", vale esto, salvo para la fase C, el paso E3 y la fase H (abajo).
 - **En cada fase se le manda igual el aviso al teléfono**, con lo que se hizo y lo que sigue.
 - **"En verde" es todo esto a la vez:** cada bloque terminó sin error y sin una línea `FRENAR`; cada "Esperado" de la tarea dio lo que dice; el `diff` de las fotos muestra solo lo esperado para esa fase; y se cumplen las reglas del reloj. **Si algo no da verde, se frena, no se improvisa y se le avisa.** Un freno no se levanta solo: lo levanta Mariano.
 - **Dos cosas solo las puede hacer él, y por eso sí detienen:** pegar en GitHub la clave pública nueva (paso A2: sin eso no hay clon) y entrar al panel a probar (paso B5). Por eso **el corte (fase B) y todo lo que viene después se hacen con Mariano presente**. Mientras duerme, la sesión llega **como máximo** hasta generar la clave en A2 (su primer bloque) y dejarle la línea pública lista; ahí espera.
 - **Las reglas de horario de la spec siguen valiendo todas:** a más de 30 minutos de cualquier tarea programada, nunca el día 1, C y E el mismo día que B, E antes de las 04:00, F después de E.
-- **La fase C** conserva su comprobación previa (C1 y la guarda de C2) y se hace el mismo día que B, con él presente.
+- **La fase C y el paso E3 esperan su sí en el momento.** La fase C conserva su comprobación previa (C1 y la guarda de C2) y su OK explícito y aparte (decisión del 27/11: `pm2 delete sigev` y `pm2 save` en el PM2 de root); lo mismo E3, que cambia el crontab de root. Las dos se hacen el mismo día que B, con él presente (spec, sección 13, punto 1, corregido en la revisión de la rama).
 - **La fase H no cambia** (lectura conservadora: la luz verde se dio para el día del corte, y H borra para siempre): a los 7 días, con su confirmación de que tiene las credenciales, su elección de lo que se borra y su OK sobre la lista.
 - **Lo que hace solo él, además:** pedir que nadie publique desde A6 hasta el final de D, mirar el registro DNS en Cloudflare después de F, y borrar en GitHub la deploy key vieja en H.
 
@@ -71,7 +71,7 @@ Las fases del servidor (Tareas 14 a 24) las hace la sesión principal, sin subag
 - **Commit y push de la rama después de cada tarea** (hay cortes de luz): `git push -u origin claude/mudanza-sigev-af9655`. Si se rompe el índice de git: `mv .git/index .git/index.roto && git reset`, y después leer `progress.md` y `git log` antes de seguir.
 - **Avance:** `.superpowers/sdd/2026-11-27-mudanza-sigev/progress.md` (fuera de git). Las fotos del servidor van en la misma carpeta: `.superpowers/sdd/2026-11-27-mudanza-sigev/fotos/` (una sola carpeta para todo; así lo dice el bloque de la foto de la spec §6.0 desde su sección 13).
 - **Las pruebas necesitan bash y gpg.** En Windows los trae Git for Windows. Sin ellos las pruebas que corren scripts se saltean con un nombre que lo dice: en esta tarea **no se aceptan salteadas por ese motivo**. Las únicas dos que se saltean en Windows son las de permisos (`644` y `600`), que se comprueban en el servidor en la fase E1.
-- **Conteo de pruebas:** el archivo nuevo suma **72 pruebas** (en Windows, 70 pasan y 2 se saltean). La línea de base se mide en la Parte 0 y el cierre tiene que dar exactamente la base más eso.
+- **Conteo de pruebas:** el archivo nuevo suma **74 pruebas** (en Windows, 72 pasan y 2 se saltean). La línea de base se mide en la Parte 0 y el cierre tiene que dar exactamente la base más eso.
 - **En el servidor, los comandos se copian del runbook ya unido a `main`** (`docs/infra/runbook.md`, sección 3), nunca de este plan ni de memoria. Este plan nombra cada paso; no vuelve a copiar sus bloques.
 
 ## Estructura de archivos
@@ -2855,6 +2855,39 @@ describe("docs/infra/runbook.md", () => {
       expect(sinNadaEnCurso.llamadas).toEqual([]);
     },
   );
+
+  it("los bloques de la mudanza son los aprobados: idénticos a los de la spec, secciones 6 a 8", () => {
+    const spec = leer("docs", "superpowers", "specs", "2026-11-27-mudanza-sigev-design.md");
+    expect(bloques(mudanza())).toEqual(bloques(spec.slice(spec.indexOf("\n## 6. "), spec.indexOf("\n## 9. "))));
+  });
+
+  it("C2 solo toca el PM2 de root con la lista exacta; E3 no pisa un crontab de root que cambió; Nginx no se recarga con cambios ajenos", () => {
+    const c2 = bloques(mudanza()).find((b) => b.includes("GUARDA='"))!;
+    const guarda = /GUARDA='([^']+)'/.exec(c2)![1];
+    const correr = (lista: Array<[string, string]>) =>
+      spawnSync(process.execPath, ["-e", guarda], { input: JSON.stringify(lista.map(([name, status]) => ({ name, pm2_env: { status } }))), encoding: "utf8" }).status;
+    const otros: Array<[string, string]> = [["sir", "online"], ["cbinfra", "online"], ["hydro", "online"], ["pm2-logrotate", "online"]];
+    expect(correr([...otros, ["sigev", "stopped"]])).toBe(0);
+    expect(correr(otros)).toBe(3);
+    expect(correr([...otros, ["sigev", "online"]])).toBe(1);
+    expect(correr([...otros.slice(1), ["sigev", "stopped"]])).toBe(1);
+    expect(correr([...otros, ["sigev", "stopped"], ["otro", "online"]])).toBe(1);
+    expect(correr([["sir", "stopped"], ...otros.slice(1), ["sigev", "stopped"]])).toBe(1);
+    expect(c2).toContain('  case "$R" in\n    0) pm2 delete sigev ;;\n    3) echo "sigev ya no estaba en el PM2 de root: solo falta guardar la lista" ;;\n    *) exit 1 ;;\n  esac\n  pm2 save\n');
+
+    const e3 = bloques(mudanza()).find((b) => b.includes('crontab - < "$R"'))!;
+    const guardaE3 = e3.indexOf("diff -q <(crontab -l) /root/crontab-root.antes-mudanza-sigev >/dev/null || {");
+    expect(guardaE3).toBeGreaterThan(0);
+    expect(guardaE3).toBeLessThan(e3.indexOf('sudo -u sigev crontab - < "$N"'));
+
+    const recargan = bloques(runbook()).filter((b) => b.includes("systemctl reload nginx") && !b.includes("Vuelve a la anterior") && !b.includes("sigev.redaccion.ar"));
+    expect(recargan).toHaveLength(2);
+    for (const b of recargan) {
+      const i = b.indexOf('[ "$P" = /etc/nginx/sites-available/vecinalciudadela.ar ] || {');
+      expect(i).toBeGreaterThan(0);
+      expect(i).toBeLessThan(b.indexOf("systemctl reload nginx"));
+    }
+  });
 });
 ````
 
@@ -2864,7 +2897,7 @@ describe("docs/infra/runbook.md", () => {
 npx vitest run tests/deploy-files.test.ts -t "runbook.md" 2>&1 | tail -n 8
 ```
 
-Esperado: `16 failed`, con `ENOENT` y la ruta de `docs/infra/runbook.md`.
+Esperado: `18 failed`, con `ENOENT` y la ruta de `docs/infra/runbook.md`.
 
 - [ ] **Paso 3: Guardar el generador en el scratchpad**
 
@@ -2994,7 +3027,7 @@ Lo que sigue siendo compartido con otros sistemas: la MariaDB, Nginx (una recarg
 
 ### 1.3 Cómo se leen los bloques
 
-- Cada bloque dice en su primera línea dónde se corre. "En el servidor, como root" se pega en una sesión `ssh vps-ciudadela`, o se manda entero desde Git Bash con `ssh vps-ciudadela 'bash -s' <<'FIN'` al principio y `FIN` sola en la última línea. "En la PC, en Git Bash" se corre en la PC.
+- Cada bloque dice en su primera línea dónde se corre. "En el servidor, como root" se pega en una sesión `ssh vps-ciudadela`, o se manda entero desde Git Bash con `ssh vps-ciudadela 'bash -s' <<'FIN'` al principio y `FIN` sola en la última línea. Nunca como argumento de `ssh` (`ssh vps-ciudadela '…'`): los bloques que miran si hay un despliegue o un backup en curso se encontrarían a sí mismos y frenarían siempre. "En la PC, en Git Bash" se corre en la PC.
 - Cada envío con `ssh vps-ciudadela 'bash -s'` es una consola nueva: una variable definida en un envío no existe en el siguiente. Por eso cada bloque define lo que usa.
 - Si un bloque muestra un error o una línea que empieza con `FRENAR`, no se sigue con el siguiente: se lee el mensaje y se avisa.
 - Una palabra en mayúsculas que empieza con `PEGAR_`, o una fecha `AAAA-MM-DD` (o un mes `AAAA-MM`), es lo único que se edita a mano en un bloque, y va siempre arriba, en su propia línea. Pegado sin editar, un bloque así frena sin hacer nada. Ningún bloque lleva un texto entre `<` y `>` para completar: bash los lee como redirecciones.
@@ -3033,7 +3066,7 @@ Un despliegue normal no cambia nada en la foto. Cualquier diferencia que no sea 
 
 Es el procedimiento con el que SIGeV pasa del PM2 de root a su usuario propio, tal como lo aprobó Mariano el 28/11/2026 (`docs/superpowers/specs/2026-11-27-mudanza-sigev-design.md`; cuando esta sección dice "el diseño", es esa spec). Las fases 0 y de la A a la G se pueden hacer el día del corte; el paso A1 y el primer bloque de A2 pueden hacerse antes (spec, sección 13); la H, a los 7 días. Hecha la fase H, esta sección queda como historia: la operación de todos los días es la sección 4.
 
-Donde esta sección dice que una fase lleva el OK de Mariano, vale lo que él decidió el 28/11/2026, después de aprobar el diseño (sección 13 de la spec): mientras todo dé verde, las fases avanzan sin esperar ese OK, con un aviso suyo en cada una. Lo que solo él puede hacer sí lo espera (pegar la clave en GitHub en A2, probar el panel en B5, y todo lo de la fase H), y del corte en adelante se hace con él presente. Si algo no da verde, se frena y se le avisa.
+Donde esta sección dice que una fase lleva el OK de Mariano, vale lo que él decidió el 28/11/2026, después de aprobar el diseño (sección 13 de la spec): mientras todo dé verde, la fase 0, el paso A1 y el primer bloque de A2 avanzan sin esperarlo, con un aviso a su teléfono. Desde que pega la clave en GitHub (A2) Mariano está presente, y el resto se hace con él: las fases siguen avanzando en verde con un aviso en cada una, **salvo tres cosas, que esperan su sí en el momento**: la fase C (`pm2 delete` y `pm2 save` en el PM2 de root: "explícito y aparte"), E3 (el crontab de root) y todo lo de la fase H. Lo que solo él puede hacer también lo espera (pegar la clave en A2, probar el panel en B5). Si algo no da verde, se frena y se le avisa.
 ````
 
 `parte-4.md` (la sección 4, la operación):
@@ -3144,7 +3177,7 @@ sudo -u sigev -H git -C /srv/sigev/app reflog -5                               #
 )
 ```
 
-Se sigue con el mismo `tail` de 4.1. Volver a la versión normal ya no es una emergencia: el bloque frena sin cambiar nada si hay un despliegue en curso, si es día 1 o si está a menos de 30 minutos de una tarea programada. A diferencia del de 4.1, no pide que `/srv/sigev/app` esté en `main`: es el que lo vuelve a poner ahí.
+Si dice que ya existe un backup de este mismo minuto, no se cambió nada: se espera un minuto y se vuelve a correr. Se sigue con el mismo `tail` de 4.1. Volver a la versión normal ya no es una emergencia: el bloque frena sin cambiar nada si hay un despliegue en curso, si es día 1 o si está a menos de 30 minutos de una tarea programada. A diferencia del de 4.1, no pide que `/srv/sigev/app` esté en `main`: es el que lo vuelve a poner ahí.
 
 ```bash
 # En el servidor, como root (corre como sigev).
@@ -3198,7 +3231,7 @@ sudo -u sigev -H bash -lc 'pm2 logs sigev --lines 200 --nostream'              #
 sudo -u sigev -H bash -lc 'pm2 logs sigev --err --lines 50 --nostream'         # solo los errores
 for t in accrual reconcile digest applications reminder; do echo "== $t"; sudo -u sigev -H tail -n 4 "/srv/sigev/logs/cron-$t.log"; done
 grep '\[backup\]' /var/log/sigev-backup.log | tail -n 5                        # el backup de cada noche
-grep -F 'vecinalciudadela.ar' /var/log/nginx/error.log | tail -n 50            # los errores de Nginx de este sitio
+grep -F 'vecinalciudadela.ar' /var/log/nginx/error.log | tail -n 50 | sed -E 's/, client: .*$//'            # los errores de Nginx de este sitio, sin la dirección del visitante ni la URL
 ls -t /root/sigev-deploy-*.log | head -n 3                                     # los últimos despliegues
 ```
 
@@ -3335,7 +3368,7 @@ Un `[401]` en la primera quiere decir que la cabecera y `CRON_SECRET` del `.env`
 
 #### Correr una tarea a mano
 
-Como la correría el crontab, como `sigev` y dejando su log. Sirve para las tres tareas que actúan todos los días. **Ojo**: `reconcile` habla con Mercado Pago y registra los pagos que recupera, y `digest` manda el resumen de verdad si hubo novedades.
+Como la correría el crontab, como `sigev` y dejando su log. Sirve para las tres tareas que actúan todos los días. **Ojo**: `reconcile` habla con Mercado Pago y registra los pagos que recupera, y `digest` manda el resumen de verdad si hubo novedades. **Con el OK de Mariano**: correr una tarea a mano no es un despliegue, y "Despliegue sin esperar a Mariano" no lo cubre.
 
 ```bash
 # En el servidor, como root (corre como sigev). TAREA: reconcile, applications o digest.
@@ -3354,7 +3387,7 @@ Como la correría el crontab, como `sigev` y dejando su log. Sirve para las tres
 
 #### Las dos escotillas: el devengo y el recordatorio
 
-`accrual` y `reminder` actúan un solo día del mes. Si esa corrida se perdió, `?force=1` la dispara cualquier día. **Actúan de verdad**: el devengo crea las cuotas del mes vencido y el recordatorio manda correos. Volver a correrlos no duplica nada (`docs/11` Parte H explica qué esperar de cada uno).
+`accrual` y `reminder` actúan un solo día del mes. Si esa corrida se perdió, `?force=1` la dispara cualquier día. **Actúan de verdad**: el devengo crea las cuotas del mes vencido y el recordatorio manda correos. **Solo con el OK de Mariano.** Volver a correrlos no duplica nada (`docs/11` Parte H explica qué esperar de cada uno).
 
 ```bash
 # En el servidor, como root (corre como sigev). El devengo perdido.
@@ -3693,7 +3726,7 @@ Si terminó en `OK`, se recarga. Antes, la guarda: lo único que cambió en `/et
 )
 ```
 
-La comparación a ojo, si la guarda no sirve: la hora de la última recarga se mira en `journalctl -u nginx -n 20 --no-pager`, y se corre `find /etc/nginx \( -type f -o -type l \) -newermt '<fecha y hora de la última recarga>' -print`, que tiene que listar solo el archivo de SIGeV. Recién entonces, `nginx -t && systemctl reload nginx`.
+La comparación a ojo, si la guarda no sirve: la hora de la última recarga se mira en `journalctl -u nginx -n 20 --no-pager`, y se corre `find /etc/nginx \( -type f -o -type l \) -newermt '<fecha y hora de la última recarga>' -print`, que tiene que listar solo el archivo de SIGeV. Recién entonces, `nginx -t && systemctl reload nginx`. Lo que la guarda no ve: un enlace quitado de `sites-enabled` sin recargar (no deja ningún archivo más nuevo).
 
 Después se comprueba, y se saca la foto de después: los demás sitios tienen que responder igual que en la de antes.
 
@@ -3747,7 +3780,7 @@ Siempre como `sigev` y desde la carpeta de la app; **root nunca los corre** (reg
 )
 ```
 
-Un script que escribe en la base lleva antes el backup previo (`/etc/sigev/backup-predeploy.sh`). Si la salida nombra socios, se lee en el servidor: al chat van cantidades, estados e ids.
+Un script que escribe en la base va **con el OK de Mariano** y lleva antes el backup previo (`/etc/sigev/backup-predeploy.sh`). Si la salida nombra socios, se lee en el servidor: al chat van cantidades, estados e ids.
 
 El que sigue pendiente desde el Módulo 6 es `scripts/fix-withdrawal-reasons.ts` (manual T3, §10.6). Primero en seco, que no cambia nada:
 
@@ -3828,15 +3861,16 @@ git add docs/infra/runbook.md tests/deploy-files.test.ts
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 ```
 
-Esperado: en Windows `Tests  68 passed | 2 skipped (70)`. Tarda alrededor de un minuto: varias pruebas corren bash muchas veces.
+Esperado: en Windows `Tests  70 passed | 2 skipped (72)`. Tarda alrededor de un minuto: varias pruebas corren bash muchas veces.
 
-- [ ] **Paso 8: Mutación (cinco)**
+- [ ] **Paso 8: Mutación (seis)**
 
 1. En `docs/infra/runbook.md`, sección 4.4, cambiar la línea `sudo -u sigev -H bash -lc 'pm2 flush sigev'` por `pm2 restart sigev` y correr `npx vitest run tests/deploy-files.test.ts -t "todo pm2 que cambia algo"`. Esperado: `1 failed`. Repetir cambiándola por `pm2 resurrect` (un verbo que la lista de la spec no nombra): también `1 failed`. Restaurar.
 2. En "Restaurar la base" (sección 4.8), en el bloque que restaura, mover la línea `  cp -- "$F" "$R"` abajo de `  /etc/sigev/backup-predeploy.sh` y correr `npx vitest run tests/deploy-files.test.ts -t "los comandos nombran"`. Esperado: `1 failed` (la copia va antes del backup previo, que puede borrar el elegido). Repetir cambiando `"$R" | gunzip | mysql sigev` por `"$F" | gunzip | mysql sigev`: también `1 failed`. Restaurar.
 3. En el script del corte (sección 3, B1 a B4), borrar la línea `if [ "$(date +%d)" = 01 ]; then frenar "hoy es día 1"; fi` y correr `npx vitest run tests/deploy-files.test.ts -t "frena sin tocar nada"`. Esperado: `1 failed`. Restaurar con `git checkout -- docs/infra/runbook.md` y comprobar que todo vuelve a verde.
 4. En el bloque de desplegar de 4.1, borrar la línea del día 1 (`if [ "$(date +%d)" = 01 ]; then echo "FRENAR: hoy es día 1: no se despliega (no se cambió nada)"; exit 1; fi`) y correr `npx vitest run tests/deploy-files.test.ts -t "frenan antes de cambiar nada"`. Esperado: `1 failed`. Repetir, de a una, con cada una de las otras guardas que esa prueba cuida: en 4.1, `-lt 30` cambiado por `-lt 3`, y sin la línea de `main` o sin la del despliegue en curso; en los dos bloques de 4.2, sin la del despliegue en curso, y en el de volver a la versión normal, sin la del día 1 o con `-lt 3`; en "Restaurar la base", sin la del despliegue en curso o sin la del backup corriendo. Cada una: `1 failed`. Restaurar.
 5. Los huecos que cerró la revisión de esta tarea, con `-t "runbook.md"`, cada uno `1 failed` en una sola prueba: una línea `sudo -u sigev -H /srv/sigev/app/deploy/scripts/deploy.sh` (sin `bash` ni `nohup`) en el bloque de `--apply` de 4.10 ("lo que no se puede cortar a la mitad"); en 4.6, `sudo -u sigev -H grep '^CRON_SECRET=' /srv/sigev/app/.env`, el mismo con `grep -o 'CRON_SECRET=.*'` o `sudo -u sigev -H sed -n 's/^CRON_SECRET=//p' /srv/sigev/app/.env` ("ningún bloque trae lo prohibido"); y un `systemctl reload nginx` antes de cualquier `nginx -t` en la vuelta atrás de 4.9 (la misma). Y en `deploy/`, con el archivo entero de pruebas: la carpeta por defecto del backup previo, la de trabajo del nocturno, el `cwd` del ecosystem o el log de una tarea, cambiados de a uno: cada uno da `2 failed`, la prueba de su archivo (que ya lo fijaba) y "los comandos nombran…". Restaurar cada archivo byte a byte.
+6. Las dos pruebas que sumó la revisión de toda la rama (Tarea 12), con `-t "runbook.md"`: en la guarda de C2, `"sigev stopped"` cambiado por `"sigev online"`; en E3, sin la línea que frena si el crontab de root cambió desde la copia de E2; y en el bloque que recarga de 4.9, sin la línea `[ "$P" = /etc/nginx/sites-available/vecinalciudadela.ar ] || …`. Hechas en el runbook y en la spec a la vez (para que los bloques sigan iguales), las dos primeras dan `1 failed`, en "C2 solo toca el PM2 de root…"; hechas solo en el runbook, `2 failed`, esa y "los bloques de la mudanza son los aprobados…". La de 4.9 (sección 4, que no está en la spec): `1 failed`, en "C2 solo toca…". Y un solo carácter cambiado en un bloque de la sección 3 del runbook (por ejemplo, el comentario `# 600 root` de E2): `1 failed`, en "los bloques de la mudanza son los aprobados…". Restaurar cada archivo byte a byte.
 
 - [ ] **Paso 9: Revisión con Opus (Extra) y correcciones**
 
@@ -4727,7 +4761,7 @@ npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 grep -c "" docs/10-runbook-dominio-produccion.md docs/11-preparacion-mp-sandbox-turnstile.md
 ```
 
-Esperado: en Windows `Tests  70 passed | 2 skipped (72)`. Si `main` no se movió, los documentos quedan en 1005 y 965 líneas (medido en la revisión del plan, aplicando estas ediciones a los archivos de `2fddbac`).
+Esperado: en Windows `Tests  72 passed | 2 skipped (74)`. Si `main` no se movió, los documentos quedan en 1005 y 965 líneas (medido en la revisión del plan, aplicando estas ediciones a los archivos de `2fddbac`).
 
 - [ ] **Paso 6: Lo que la prueba no mira**
 
@@ -5648,7 +5682,7 @@ grep -n "^version:\|^date:" docs/manuales/tecnica/T[123457]-*.md docs/manuales/r
 npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 4
 ```
 
-Esperado: el primer `grep` no lista nada; el segundo, `version: 1.1` y la fecha del día en los siete; las pruebas siguen en `70 passed | 2 skipped (72)`.
+Esperado: el primer `grep` no lista nada; el segundo, `version: 1.1` y la fecha del día en los siete; las pruebas siguen en `72 passed | 2 skipped (74)`.
 
 - [ ] **Paso 4: Revisión con Opus (Extra) y correcciones**
 
@@ -6145,17 +6179,18 @@ La **mudanza de SIGeV a un usuario propio** (spec `2026-11-27-mudanza-sigev-desi
 tiene mergeado todo lo del repo: `deploy/` (la configuración de PM2, el crontab, el script
 de despliegue, los dos scripts de backup y el archivo de Nginx), `docs/infra/runbook.md`
 y `tests/deploy-files.test.ts`. Es lo único de este apartado que no está desplegado.
-**Las fases del servidor (0 y de la A a la H) se anotan en la bitácora del kit
-(`C:\git\vps-contabo\bitacora.md`) al hacerlas, y acá al cerrar la mudanza; mientras este
-párrafo no diga otra cosa, están pendientes.** Hasta que el corte (fase B) esté anotado,
+**Qué fases del servidor (0 y de la A a la H) están hechas lo dice la bitácora del kit
+(`C:\git\vps-contabo\bitacora.md`), donde se anotan al hacerlas; este párrafo se actualiza
+al cerrar la mudanza.** Hasta que el corte (fase B) esté anotado en la bitácora,
 producción sigue en el PM2 de root, la sección 4 del runbook todavía no rige, y lo que
 este archivo y `docs/proceso-de-trabajo.md` dicen del usuario `sigev` es cómo va a quedar.
-Hasta que la fase D esté anotada con su `Listo:`, no rige "Despliegue sin esperar a
-Mariano": vale el freno 2, y ninguna sesión une ni despliega nada fuera de la mudanza (que
-sigue sus propias reglas: runbook, sección 3). Y desde la unión a `main`, pase lo que pase
-con la mudanza, nadie corre `git pull` ni despliega en `/root/dev/ciudadela`: `main` ya no
-tiene `deploy.sh` ni `scripts/backup.sh`, y traerlos ahí borraría el script que el crontab
-de root corre a las 04:00 hasta la fase E (spec §13.9).
+Hasta que la fase D esté anotada en la bitácora con su `Listo:`, no rige "Despliegue sin
+esperar a Mariano": vale el freno 2, y ninguna sesión une ni despliega nada fuera de la
+mudanza (que sigue sus propias reglas: runbook, sección 3). Y desde la unión a `main`,
+pase lo que pase con la mudanza, nadie corre `git pull` ni despliega en
+`/root/dev/ciudadela`: `main` ya no tiene `deploy.sh` ni `scripts/backup.sh`, y traerlos
+ahí borraría el script que el crontab de root corre a las 04:00 hasta la fase E (spec
+§13.9).
 ````
 
 #### `docs/proceso-de-trabajo.md`
@@ -6205,7 +6240,7 @@ Queda así:
 ````markdown
 ## Despliegue sin esperar a Mariano (desde la fase D de la mudanza)
 
-El 27/11/2026 Mariano decidió, para después de la mudanza al usuario `sigev`: "Todo en verde sale solo, como drmartin". Rige desde que la fase D de la mudanza (el primer despliegue completo con `deploy/scripts/deploy.sh`) terminó en `Listo:` y quedó anotada en la bitácora. Mientras esta sección esté en el documento, el freno 2 se reemplaza por estas reglas. El freno 1 (aprobar la spec y la maqueta) sigue igual.
+El 27/11/2026 Mariano decidió, para después de la mudanza al usuario `sigev`: "Todo en verde sale solo, como drmartin". Rige desde que la fase D de la mudanza (el primer despliegue completo con `deploy/scripts/deploy.sh`) terminó en `Listo:` y quedó anotada en la bitácora. Desde ese momento, y mientras esta sección esté en el documento, el freno 2 se reemplaza por estas reglas; antes, vale entero. El freno 1 (aprobar la spec y la maqueta) sigue igual.
 
 - **Solo en verde.** Se despliega si la revisión de toda la rama no dejó hallazgos abiertos y la verificación completa pasó, con la salida a la vista. Si algo no está en verde, no se despliega: se corrige o se frena.
 - **El despliegue normal sale solo**, con todos los cuidados de siempre: foto del estado antes y después; backup previo **siempre**, con `/etc/sigev/backup-predeploy.sh`, haya o no migración, y comprobar que escribió la ruta de su archivo; `sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh` corrido con `nohup` y su salida en `/root/sigev-deploy-<fecha-hora>.log` (un corte de luz o de la sesión SSH no lo corta a la mitad), seguido con `tail` hasta `Listo:`; comprobación en producción en solo lectura; anotación en la bitácora. Los comandos se copian de `docs/infra/runbook.md`, nunca se escriben de memoria.
@@ -6573,6 +6608,7 @@ Con la base de desarrollo andando (`docker start sigev-db`) y sin el servidor de
 npm run lint 2>&1 | tail -n 5
 npx tsc --noEmit; echo "tsc=$?"
 npm test 2>&1 | tail -n 8
+npx vitest run tests/deploy-files.test.ts 2>&1 | tail -n 6
 npm run test:integration 2>&1 | tail -n 8
 npm run build 2>&1 | tail -n 12
 ```
@@ -6580,7 +6616,8 @@ npm run build 2>&1 | tail -n 12
 Esperado:
 - `lint`: sin errores y sin avisos nuevos (ninguna variable sin usar en `tests/deploy-files.test.ts`).
 - `tsc=0`.
-- `npm test`: contra la línea de base del Paso 0.5, **un archivo más y 72 pruebas más**. En Windows: los pasados suben 70 y los salteados 2. Ninguna prueba de `deploy-files` puede decir `SE SALTEA: no se encontró`.
+- `npm test`: contra la línea de base del Paso 0.5, **un archivo más y 74 pruebas más**. En Windows: los pasados suben 72 y los salteados 2. Ninguna prueba de `deploy-files` puede decir `SE SALTEA: no se encontró`.
+- `tests/deploy-files.test.ts` solo: **exactamente `Tests  72 passed | 2 skipped (74)`** en Windows (las dos salteadas son las de permisos). Una corrida con unas 30 salteadas (sin bash o sin gpg) **no vale aunque dé verde**: no corrió lo que prueba los scripts. Como no hay CI, lo que lo delata es el conteo.
 - `test:integration`: igual que en la línea de base (esta rama no toca nada que esas pruebas miren).
 - `build`: en verde, sin avisos nuevos. Después, `rm -rf .next` si se va a volver al servidor de desarrollo.
 
@@ -6601,11 +6638,11 @@ Esta rama no cambia ninguna pantalla. La prueba en el navegador es la de la Tare
 
 - [ ] **Paso 6: El informe**
 
-Escribir `.superpowers/sdd/2026-11-27-mudanza-sigev/verificacion.md` con cada punto y su resultado real, incluidos los que fallaron y cómo se resolvieron: los cinco comandos del Paso 3 con sus números; los cuatro del Paso 4; las mutaciones de las Tareas 2 a 7; el resultado de la Tarea 11; los hallazgos de la revisión de Fable y qué se hizo con cada uno; y la tabla de los 19 criterios de aceptación con lo que ya está cumplido y lo que depende del servidor. **Sin este informe en verde, la rama no se une.**
+Escribir `.superpowers/sdd/2026-11-27-mudanza-sigev/verificacion.md` con cada punto y su resultado real, incluidos los que fallaron y cómo se resolvieron: los seis comandos del Paso 3 con sus números; los cuatro del Paso 4; las mutaciones de las Tareas 2 a 7; el resultado de la Tarea 11; los hallazgos de la revisión de Fable y qué se hizo con cada uno; y la tabla de los 19 criterios de aceptación con lo que ya está cumplido y lo que depende del servidor. **Sin este informe en verde, la rama no se une.**
 
 - [ ] **Paso 7: Avisar**
 
-Aviso al teléfono de Mariano: la rama está revisada y verificada, y lo que sigue es unirla a `main` y empezar en el servidor, sin esperar su OK mientras todo dé verde ("Luz verde de Mariano"). Se le recuerda lo que solo puede hacer él: pegar la clave pública en GitHub en el paso A2 (la sesión se la deja lista y espera ahí), pedir que nadie publique desde A6 hasta el final de D, estar presente desde el corte (fase B) en adelante y probar el panel en B5. No se espera respuesta a este aviso para seguir con la Tarea 13.
+Aviso al teléfono de Mariano: la rama está revisada y verificada, y lo que sigue es unirla a `main` y empezar en el servidor, sin esperar su OK mientras todo dé verde ("Luz verde de Mariano"). Se le recuerda lo que solo puede hacer él: pegar la clave pública en GitHub en el paso A2 (la sesión se la deja lista y espera ahí), pedir que nadie publique desde A6 hasta el final de D, estar presente desde el corte (fase B) en adelante y probar el panel en B5; y que la fase C y el paso E3 van a esperar su sí en el momento. No se espera respuesta a este aviso para seguir con la Tarea 13.
 
 ---
 
@@ -6614,8 +6651,8 @@ Aviso al teléfono de Mariano: la rama está revisada y verificada, y lo que sig
 ## Reglas de toda la Parte 2
 
 - **De dónde salen los comandos.** De `docs/infra/runbook.md` **ya unido a `main`**, sección 3, copiando el bloque del paso que se nombra. Nunca de este plan, de la spec ni de memoria. Cada bloque dice en su primera línea dónde se corre.
-- **Cada fase avanza solo en verde, sin esperar el OK de Mariano** ("Luz verde de Mariano", al principio del plan; spec, sección 13). Donde el runbook o este plan decían "con el OK de Mariano" para una fase de la 0 a la G, vale esto: se corre si la fase anterior quedó en verde, y **antes y después de cada fase se le manda el aviso al teléfono** con los bloques que se corren, qué cambia, si hay corte del sitio, si se toca algo compartido (la tabla que abre cada fase en el runbook) y cómo quedó.
-- **Lo que sí lo espera a él:** pegar la clave pública en GitHub (A2) y probar el panel (B5). **Mientras Mariano no esté presente, la sesión llega como máximo hasta el primer bloque de A2** (generar la clave y mostrar su línea pública) y ahí espera. **El corte (fase B) y todo lo que viene después se hacen con Mariano presente.** La fase H (Tarea 24) conserva su OK sobre la lista exacta.
+- **Cada fase avanza solo en verde, sin esperar el OK de Mariano** ("Luz verde de Mariano", al principio del plan; spec, sección 13). Donde el runbook o este plan decían "con el OK de Mariano" para una fase de la 0 a la G, vale esto (salvo la fase C y el paso E3: ver el punto siguiente): se corre si la fase anterior quedó en verde, y **antes y después de cada fase se le manda el aviso al teléfono** con los bloques que se corren, qué cambia, si hay corte del sitio, si se toca algo compartido (la tabla que abre cada fase en el runbook) y cómo quedó.
+- **Lo que sí lo espera a él:** pegar la clave pública en GitHub (A2), probar el panel (B5), y su sí en el momento para la fase C (explícito y aparte: `pm2 delete sigev` y `pm2 save` en el PM2 de root) y para E3 (el crontab de root). **Mientras Mariano no esté presente, la sesión llega como máximo hasta el primer bloque de A2** (generar la clave y mostrar su línea pública) y ahí espera. **El corte (fase B) y todo lo que viene después se hacen con Mariano presente.** La fase H (Tarea 24) conserva su OK sobre la lista exacta.
 - **Si un bloque muestra un error o una línea que empieza con `FRENAR`, o una comprobación no da lo esperado**, no está en verde: no se sigue con el siguiente. Se lee, se le avisa a Mariano y se espera a que él diga cómo se sigue. Nada de improvisar un comando ni de "arreglar" un bloque del runbook sobre la marcha.
 - **La foto del estado, antes y después de cada fase**, con el bloque de 3.0 (cambiando `ETAPA`: `0-antes`, `A-antes`, `A-despues`, …). El `diff` de las dos fotos de una fase tiene que mostrar **solo** lo que dice la tabla de 3.10 para esa fase. La foto de antes de una fase se compara además con la de después de la anterior: tienen que ser iguales. Cualquier otra diferencia: frenar y avisar.
 - **La bitácora del kit** (`C:\git\vps-contabo\bitacora.md`, la entrada más nueva arriba, con la forma de las que ya tiene: fecha, sistema, con el OK de quién, qué cambió y cómo se deshace; en "con el OK de quién" va "luz verde de Mariano del 28/11/2026", y si él estaba presente o no). Las fases **B, C, E y F** tocan algo compartido y se anotan **dos veces**, cada una con commit y push del kit: antes de empezar (qué se va a tocar) y al terminar (qué cambió y su vuelta atrás). Las demás, una vez, al terminar. El commit del kit:
@@ -6636,7 +6673,7 @@ git -C /c/git/vps-contabo push
 | 08:35 a 09:30 | B, D, E3, E1 |
 | 10:30 a 24:00 | B, D, E3, E1: es la ventana de trabajo normal |
 
-- **Nunca el día 1** del mes: ni el corte (B) ni el despliegue (D). El script del corte lo comprueba solo.
+- **Nunca el día 1** del mes: ni el corte (B) ni el despliegue (D). El script del corte y el bloque de D lo comprueban solos.
 - **C el mismo día que B.** El servidor tiene un reinicio pendiente: sin la fase C, un reinicio levantaría los dos SIGeV.
 - **E el mismo día que B y antes de las 04:00** siguientes. Si no se llega, antes de esa hora se corre el bloque "Solo si E no se va a hacer antes de las 04:00" de la fase E del runbook, y se le devuelve la lectura a `sigev` al empezar E.
 - **F después de E**, nunca antes: cerrar `/api/cron/` con las tareas todavía llamando por el dominio las dejaría en 404.
@@ -6703,7 +6740,7 @@ Que `origin/main` quedó en ese commit; que **su `main` local (`C:\git\ciudadela
 
 Esperado, en la PC: `origin/main` es un commit posterior a `2fddbac`, y siete líneas `está deploy/…` y `está docs/infra/runbook.md`, ningún `FRENAR`. En el servidor: `active` cuatro veces; `pm2-logrotate`, `sir`, `cbinfra`, `hydro` y `sigev` en `online`; `LAST_OK` y el último `[backup] OK` del backup de las 04:00 más reciente (**si la fase 0 se corre antes de las 04:00, son los de ayer**: lo que importa es que `LAST_OK` tenga menos de 26 horas; la hora que guarda está en UTC, tres horas más que la del servidor); el commit `09f8560` y sin cambios locales; `*:3006` y nada en el 3003; y no existen el usuario `sigev`, `/srv/sigev` ni `/etc/sigev`.
 
-La fecha y la hora que muestra el primer comando se anotan. **Que sea día 1, o que falten menos de 30 minutos para una tarea, no frena la fase 0 ni la A** (no cortan nada): frena el corte (B) y el despliegue (D), y el script del corte lo comprueba solo.
+La fecha y la hora que muestra el primer comando se anotan. **Que sea día 1, o que falten menos de 30 minutos para una tarea, no frena la fase 0 ni la A** (no cortan nada): frena el corte (B) y el despliegue (D), y el script del corte y el bloque de D lo comprueban solos.
 
 - [ ] **Paso 3: Informar a Mariano**
 
@@ -6796,11 +6833,11 @@ Esperado: los tres servicios `active`, `sigev online` con un número de proceso 
 
 ## Task 17: Fase C. Sacar a SIGeV del PM2 de root
 
-**OK:** no se espera uno aparte (luz verde), pero la fase conserva entera su comprobación previa y se hace **el mismo día que B, con Mariano presente**, y recién cuando B5 y B6 pasaron y él probó el panel. Aviso al empezar. **Corte:** no. **Compartido:** el PM2 de root (`pm2 delete sigev` y `pm2 save`, que `VPS.md` prohíbe como rutina: es un paso único). **Bitácora:** antes y después.
+**OK:** **el sí de Mariano, explícito y aparte, en el momento** (decisión del 27/11; la luz verde no lo cubre: "Luz verde de Mariano", al principio del plan). La fase conserva entera su comprobación previa y se hace **el mismo día que B, con Mariano presente**, y recién cuando B5 y B6 pasaron y él probó el panel. Aviso al empezar. **Corte:** no. **Compartido:** el PM2 de root (`pm2 delete sigev` y `pm2 save`, que `VPS.md` prohíbe como rutina: es un paso único). **Bitácora:** antes y después.
 
 - [ ] **Paso 1: Antes de empezar**
 
-Foto `C-antes`, igual a `B-despues`. Entrada en la bitácora ("SIGeV: `pm2 delete sigev` y `pm2 save` en el PM2 de root, paso único"), commit y push del kit. Se le mandan a Mariano los bloques de C1 y C2 en el aviso. La comprobación previa es C1 y la guarda del propio bloque de C2 (la lista viva del PM2 de root tiene que ser exactamente la conocida): si cualquiera de las dos dice `FRENAR`, no se toca nada y se le avisa.
+Foto `C-antes`, igual a `B-despues`. Entrada en la bitácora ("SIGeV: `pm2 delete sigev` y `pm2 save` en el PM2 de root, paso único"), commit y push del kit. Se le mandan a Mariano los bloques de C1 y C2 en el aviso, y **no se corre nada hasta su sí**. La comprobación previa es C1 y la guarda del propio bloque de C2 (la lista viva del PM2 de root tiene que ser exactamente la conocida): si cualquiera de las dos dice `FRENAR`, no se toca nada y se le avisa.
 
 - [ ] **Paso 2: C1. Comprobar y guardar una copia**
 
@@ -6826,9 +6863,9 @@ Esperado: los nombres de la lista guardada son `cbinfra`, `hydro` y `sir`, y el 
 
 - [ ] **Paso 1: Foto `D-antes`**, igual a `C-despues`. La hora del servidor.
 
-- [ ] **Paso 2: El bloque de la fase D** (backup previo y `deploy.sh` con `nohup`), y seguirlo con su `tail`.
+- [ ] **Paso 2: El bloque de la fase D** (es el de desplegar de 4.1, tal cual: sus guardas, el backup previo y `deploy.sh` con `nohup`), y seguirlo con su `tail`.
 
-Esperado: `[backup-predeploy] OK …`, y el log termina en una línea `Listo: <commit> desplegado; …`, con el commit de `main` de la Tarea 13. Antes, en el log: `GET / 200`, `GET /ingresar 200`, `POST /api/cron/accrual 401`, `POST /api/cron/accrual?force=no 400` y `Escucha en 127.0.0.1:3006`.
+Si termina en `FRENAR` por una de sus guardas (día 1, a menos de 30 minutos de una tarea, fuera de `main`, un despliegue en curso), no se cambió nada y no corrió el backup previo. Esperado: `[backup-predeploy] OK …`, y el log termina en una línea `Listo: <commit> desplegado; …`, con el commit de `main` de la Tarea 13. Antes, en el log: `GET / 200`, `GET /ingresar 200`, `POST /api/cron/accrual 401`, `POST /api/cron/accrual?force=no 400` y `Escucha en 127.0.0.1:3006`.
 
 Si el log termina en un error:
 - **antes de `==> Dependencias`** (casi siempre, el `.env`: falta `UPLOADS_DIR`, `RECEIPTS_DIR` o `BACKUP_DIR`, o no es una ruta absoluta): no se cambió nada y el sitio sigue con lo de la fase B. El `.env` lo corrige Mariano (runbook, 4.6) y se vuelve a correr el bloque. **No hay un chequeo previo de `BACKUP_DIR` en las fases anteriores, a propósito** (decisión del 28/11/2026; spec, sección 13): nadie leyó el `.env` del servidor, y si le falta esa variable se sabe acá, con el script frenado sin cambiar nada. En ese caso se le pide a Mariano que la agregue (`BACKUP_DIR=/var/sigev/backups`).
@@ -6852,7 +6889,7 @@ El bloque "Después se comprueba en producción" de 4.1 del runbook (en el servi
 
 ## Task 19: Fase E. Tareas programadas y backup
 
-**OK:** no se espera (luz verde); con Mariano presente. Aviso al empezar, con las diferencias de los dos crontabs. **El mismo día que el corte y antes de las 04:00.** A más de 30 minutos de cualquier tarea programada, y el backup a mano nunca entre las 03:00 y las 05:00. **Corte:** no. **Compartido:** el crontab de root y el backup de `cbinfra` y `sir_database`. **Bitácora:** antes y después.
+**OK:** E1, E2 y E4 no lo esperan (luz verde); **E3 espera el sí de Mariano en el momento**, con las diferencias de los dos crontabs a la vista (cambia el crontab de root). Con Mariano presente. Aviso al empezar, con esas diferencias. **El mismo día que el corte y antes de las 04:00.** A más de 30 minutos de cualquier tarea programada, y el backup a mano nunca entre las 03:00 y las 05:00. **Corte:** no. **Compartido:** el crontab de root y el backup de `cbinfra` y `sir_database`. **Bitácora:** antes y después.
 
 - [ ] **Paso 1: Antes de empezar**
 
@@ -6866,7 +6903,7 @@ El bloque que lo lanza, su `tail`, y el bloque de comprobaciones. Esperado: `[ba
 
 - [ ] **Paso 4: E3. Instalar los dos crontabs en el mismo bloque**
 
-Antes se vuelven a correr los **dos primeros** bloques de A8 y se le mandan a Mariano sus diferencias. Tienen que ser las mismas de la fase A (las cinco líneas nuevas en el de `sigev`; en el de root, se van las seis de hoy y queda la del backup): si alguna cambió, no está en verde. Después, el bloque de E3. Esperado: el crontab de `sigev` con las cinco líneas de `deploy/cron/sigev.crontab`; el de root, solo la línea del backup con `/etc/sigev/backup.sh`; y ningún `.gpg` fuera de `600`.
+Antes se vuelven a correr los **dos primeros** bloques de A8 y se le mandan a Mariano sus diferencias. Tienen que ser las mismas de la fase A (las cinco líneas nuevas en el de `sigev`; en el de root, se van las seis de hoy y queda la del backup): si alguna cambió, no está en verde. Con su sí, el bloque de E3. Esperado: el crontab de `sigev` con las cinco líneas de `deploy/cron/sigev.crontab`; el de root, solo la línea del backup con `/etc/sigev/backup.sh`; y ningún `.gpg` fuera de `600`.
 
 - [ ] **Paso 5: E4. Probar la cabecera y una tarea a mano**
 
@@ -6918,7 +6955,7 @@ Esperado: el bloque termina sin `FRENAR` y el `curl` da `000`. **Mariano** mira 
 
 **Qué se le informa a Mariano:** que `/api/cron/` ya no existe desde internet y que el sitio viejo de prueba ya no muestra el productivo; lo de Cloudflare que le queda mirar; y que la mudanza del servidor está hecha salvo el retiro de lo viejo, a los 7 días. Aviso al teléfono.
 
-**Vuelta atrás:** las dos de la fase F del runbook (la de F2 y la de F4). La de F2 es un bloque que elige sola la copia anterior más nueva del archivo (la que guardó el bloque que instala) y frena si no hay ninguna: no hay nada que completar a mano. Ojo: desde F2, volver al crontab viejo de root exige deshacer F2 primero.
+**Vuelta atrás:** las dos de la fase F del runbook (la de F2 y la de F4). La de F2 se hace con el bloque de la vuelta atrás de 4.9 del runbook, como dice F2: elige sola la copia anterior más nueva del archivo (la que guardó el bloque que instala), frena si no hay ninguna y, antes de tocar nada, corre la guarda de cambios de otros sin recargar. No hay nada que completar a mano. Ojo: desde F2, volver al crontab viejo de root exige deshacer F2 primero.
 
 ---
 
@@ -6928,10 +6965,11 @@ Esperado: el bloque termina sin `FRENAR` y el `curl` da `000`. **Mariano** mira 
 
 **OK:** no cambia el servidor. Los cambios del kit se le mandan a Mariano en el aviso (el `git diff`), y se suben sin esperar respuesta si el relevamiento no muestra ningún secreto ni dato personal (luz verde). **Files:** en `C:\git\vps-contabo` (otro repo): `VPS.md`, `bitacora.md` y un relevamiento nuevo en `relevamientos/`.
 
-- [ ] **Paso 1: `VPS.md`**, con lo que dice la spec §9.9, punto por punto:
+- [ ] **Paso 1: `VPS.md`**, con lo que dice la spec §9.9 (y su sección 13, punto 14), punto por punto:
 
 | Parte de `VPS.md` | Qué cambia |
 |---|---|
+| "Reglas de trabajo", regla 1 ("Cualquier cambio en el servidor se hace … con su OK explícito") | Nombra la excepción de SIGeV desde la fase D: lo que "Despliegue sin esperar a Mariano" (`docs/proceso-de-trabajo.md` del repo de Ciudadela) deja salir solo, como ya pasa en los hechos con drmartin, que despliega sin esperar a Mariano. El `CLAUDE.md` global de Mariano dice lo mismo que la regla 1 y solo él puede cambiarlo: se le avisa en el aviso de esta fase |
 | "El servidor", fila "Usuarios con shell" | `root`, `drmartin` y `sigev` |
 | Inventario, fila de SIGeV | Dominios `vecinalciudadela.ar` (y `www`), sin `sigev.redaccion.ar`. Cómo corre: usuario `sigev`, PM2 propio `pm2-sigev`. Puerto 3006 en `127.0.0.1`. Datos: MariaDB `sigev` y `/var/sigev`; crontab de `sigev` con las cinco tareas por `127.0.0.1` y `/srv/sigev/.cron-header`; el backup en el crontab de root. En el servidor: `/srv/sigev` y `/etc/sigev`. Runbook: `docs/infra/runbook.md` |
 | El párrafo "El backup de SIGeV no es solo de SIGeV" | Ahora es `/etc/sigev/backup.sh` (copia de root de `deploy/backup/sigev-backup.sh`), en la única línea del crontab de root; las otras cinco tareas pasaron al crontab de `sigev` |
@@ -7218,4 +7256,5 @@ Lo que puede trabar el turno, y qué se hace.
 - **Revisiones por tarea de las Tareas 1 a 3 (28/11/2026, Opus; anotadas en `progress.md`).** Lo que cambió en el plan: tres pruebas más estrictas sin cambiar el conteo (la del ecosystem mira también `env_production` y cualquier otro `env_*`; la primera del crontab fija la línea entera de cada tarea, porque la guarda "sin -f" dejaba pasar un `-f` después de la URL, `--fail` o `-o /dev/null`; el ensayo entero de `deploy.sh` corre con un `NODE_ENV=production` heredado), un caso más en la del lector del `.env` (un valor con espacios adelante), una prueba nueva que hace fallar las migraciones y la compilación (antes, con `npx prisma migrate deploy || true` pasaban todas; el archivo pasa a 65 pruebas, 63 y 2 en Windows, y suben en uno los conteos de las Tareas 3 a 8) y dos cambios en `deploy.sh` (spec, sección 13, punto 11): `leer_env` saca los espacios del principio del valor y el script hace `unset NODE_ENV` antes de `npm ci`. Ocho mutaciones, cada una en rojo en una sola prueba.
 - **Revisiones por tarea de las Tareas 4 a 6 (28/11/2026, Opus; anotadas en `progress.md`).** Lo que cambió en el plan: seis pruebas nuevas (el archivo pasa a 71, 69 y 2 en Windows; los conteos de las Tareas 4 a 9 y del cierre suben en lo que corresponde): en el nocturno, una que hace fallar el `rclone copy` adentro de `subir` (sin `set -o errtrace` salía con error pero sin la línea `FAILED`, y todas pasaban); en Nginx, una que fija lo que hay entre `real_ip_header` y `location /` (un `return 404;` a nivel server pasaba todo, también la guarda de A8); en el previo, una de texto (parcial propio, `ln`, `sync`, retención), una que hace salir con error al `mysqldump` con un volcado completo (fija `pipefail` de verdad), una con 10 backups de nombres posteriores y una que simula otra corrida del mismo minuto que publica mientras esta vuelca. Más estrictas sin cambiar el conteo: la lista cerrada de las líneas del nocturno que nombran `WORK` (la regex no veía un `cp … "$WORK/"` ni un `> "${WORK}/…"`), la tubería entera del previo (un `--databases otra sigev` pasaba), `^KEEP=10$`, y la de "no pisa un backup del mismo minuto" saca sus dos nombres de una sola lectura del reloj (fallaba una vez cada ~25: 30 de 30 después). Cuatro cambios de comportamiento (spec, sección 13, punto 12): en el previo, la retención nunca borra el recién creado, cada corrida escribe en su propio parcial y publica con `ln` sin pisar, y `sync -- "$OUT" "$DEST" || sync` antes del OK; y "Restaurar la base" copia el archivo elegido antes del backup previo y carga la copia (el previo podía borrar el elegido si era el más viejo de los 10). Las mutaciones de las Tareas 4, 5 y 6 se actualizaron (y se corrigieron dos que el plan traía mal: la 1 de la Tarea 4 da 3 rojas, no 2, y la 1 de la Tarea 5 es `*) ;;`, no `*"-"*) ;;`), y la Tarea 7 suma una.
 - **Revisiones por tarea de las Tareas 7 a 10 (28/11/2026, Opus; anotadas en `progress.md`).** Lo que cambió en el plan: una prueba nueva en la Tarea 7, que corre con programas de mentira el bloque de desplegar de 4.1, los dos de 4.2 y el que restaura la base (el archivo pasa a 72, 70 y 2 en Windows; los conteos de las Tareas 7, 8 y 9 y del cierre suben en uno). Más estrictas sin cambiar el conteo, en la Tarea 7: toda línea que nombra `deploy.sh` (salvo las que comprueban que existe) es la de `nohup sudo -u sigev -H bash …`; ningún `grep`, `sed`, `awk`… muestra un valor del `.env`, de la cabecera o de una clave (pasan solo el conteo, el `grep -o` de los nombres y el de las cuentas de prueba: la excepción de la revisión dejaba pasar cualquier `grep -o`, y un `grep -o 'CRON_SECRET=.*'` muestra el secreto); ningún `systemctl reload nginx` sin un `nginx -t` antes en su bloque; y las rutas de datos que los bloques dan por sabidas (los logs de las tareas, las carpetas de los dos backups y el `cwd` del ecosystem), fijadas en `deploy/`. En la Tarea 8: el cerco ve también los bloques dentro de una cita, todo `pm2` va adentro de las comillas del `sudo`, lo que nombra `/srv/sigev/app` o corre `npm` o `npx` va como `sigev`, y no queda `/api/cron` sin barra, `crontab -e`, `/var/log/sigev-cron.log` ni `scripts/backup.sh`. Cambios del runbook (spec, sección 13, punto 13): las guardas de los bloques de desplegar, volver atrás y restaurar la base; la vuelta atrás de Nginx de 4.9 con la guarda de cambios sin recargar; el conteo de 4.5; la línea de Nginx de 4.11; y el párrafo de entrada de la sección 3. Los 58 bloques de la sección 3 no cambiaron (`58 58 IGUALES`). En la documentación, las ediciones de las Tareas 9 y 10 que la revisión corrigió quedaron corregidas en su lugar (T3 §6.2, §7.1, §8.3 y §9.1; HALLAZGOS 5.10; `docs/03` línea 72; el párrafo de la mudanza de `CLAUDE.md`; el paso 7 y "El servidor es compartido" de `docs/proceso-de-trabajo.md`). Las demás caen en líneas que esas tareas no tocaban y este plan no las lista: en `docs/10`, la comprobación de `ALLOW_LOCALHOST_BASE_URL`, el backup del paso 1 del rearmado y quién aplica las migraciones (el documento queda en 1004 líneas); en `docs/11`, el `awk` de la clave de Brevo, como `sigev` y con la ruta entera; en T1, T3 y T4, remisiones y descripciones (y sus tres Word, regenerados); en HALLAZGOS, una nota al final de la introducción; en `CLAUDE.md`, "Estado comprobado" (salvo la mudanza) y la escotilla del devengo; en `docs/proceso-de-trabajo.md`, las reglas fijas; y `docs/mapa/1`, `9` y `10`, `docs/03` y `docs/07`. Una de la lista no se aplicó: en HALLAZGOS 5.10, cambiar "(noviembre de 2026)" por "(desde la mudanza al usuario `sigev`)" repetía la frase, que ya empieza con "Desde la mudanza al usuario `sigev`". Veinticuatro mutaciones, cada una con un script que exige una sola ocurrencia del texto y restaura el archivo byte a byte (sha256): las cinco del cerco de la Tarea 8 (un bloque en una cita, `npm` y `npx` como root en `/srv/sigev/app`, `/api/cron` sin barra, `crontab -e` y un `pm2` fuera de las comillas del `sudo`), cada una `1 failed` en su documento; las diez de las guardas de los bloques, cada una `1 failed` en la prueba nueva; los cinco huecos del runbook, cada uno `1 failed` en una sola prueba; y las cuatro rutas de `deploy/`, cada una `2 failed`.
+- **Revisión de toda la rama (Tarea 12, 28/11/2026, Fable; el informe quedó en `.superpowers/sdd/2026-11-27-mudanza-sigev/revision-rama-fable.md`).** Nada bloqueaba la unión; se aplicaron H1 a H3 y los menores M1 a M7, M9, M10 y M12 (M8, M11 y M13 quedan para después). Lo que cambió en el plan y en los archivos (spec, sección 13, punto 14): el bloque de la fase D pasó a ser el de desplegar de 4.1, tal cual (el único bloque de la sección 3 que cambió, en la spec y en el runbook a la vez); la fase C y el paso E3 esperan el sí de Mariano en el momento ("Luz verde de Mariano", el párrafo de entrada de la sección 3 del runbook, las reglas de la Parte 2 y las Tareas 12, 17 y 19); frases de la sección 3 (6.0, la fase E con su vuelta atrás y su fila de 3.11, F0 y la vuelta atrás de F2, que remite a la de 4.9) y de las secciones 1 y 4 (1.3; 4.2; el log de Nginx de 4.4; 4.7, 4.9 y 4.10); la frase de "Despliegue sin esperar a Mariano" y la de "Prioridad actual" de `CLAUDE.md` en la Tarea 10; la regla 1 de `VPS.md` en la Tarea 21; y la Tarea 12 exige ahora el conteo exacto de `tests/deploy-files.test.ts`. Dos pruebas nuevas en la Tarea 7 (el archivo pasa a 74, 72 y 2 en Windows; los conteos de las Tareas 7, 8, 9 y 12 suben en dos). Mutaciones: la 6 de la Tarea 7. La sección 3 del runbook sigue saliendo del generador sin tocarlo, y sus 58 bloques siguen iguales a los de la spec.
 - **Nombres:** `leer_env`, `revisar_env`, `codigo_http`, `exigir` (deploy.sh); `SIGEV_BACKUP_WORK`, `SIGEV_BACKUP_PASS_FILE`, `SIGEV_BACKUP_DATA`, `SIGEV_BACKUP_REMOTE`, `SIGEV_PREDEPLOY_DIR` (backups); `SCRIPTS`, `PREPARAR_ENSAYO`, `INFORMAR_ENSAYO`, `MENTIRAS`, `informe`, `ensayarNocturno`, `ensayarPrevio` (pruebas): con la misma grafía en todas las tareas.

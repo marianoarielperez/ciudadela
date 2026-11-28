@@ -1580,6 +1580,39 @@ describe("docs/infra/runbook.md", () => {
       expect(sinNadaEnCurso.llamadas).toEqual([]);
     },
   );
+
+  it("los bloques de la mudanza son los aprobados: idénticos a los de la spec, secciones 6 a 8", () => {
+    const spec = leer("docs", "superpowers", "specs", "2026-11-27-mudanza-sigev-design.md");
+    expect(bloques(mudanza())).toEqual(bloques(spec.slice(spec.indexOf("\n## 6. "), spec.indexOf("\n## 9. "))));
+  });
+
+  it("C2 solo toca el PM2 de root con la lista exacta; E3 no pisa un crontab de root que cambió; Nginx no se recarga con cambios ajenos", () => {
+    const c2 = bloques(mudanza()).find((b) => b.includes("GUARDA='"))!;
+    const guarda = /GUARDA='([^']+)'/.exec(c2)![1];
+    const correr = (lista: Array<[string, string]>) =>
+      spawnSync(process.execPath, ["-e", guarda], { input: JSON.stringify(lista.map(([name, status]) => ({ name, pm2_env: { status } }))), encoding: "utf8" }).status;
+    const otros: Array<[string, string]> = [["sir", "online"], ["cbinfra", "online"], ["hydro", "online"], ["pm2-logrotate", "online"]];
+    expect(correr([...otros, ["sigev", "stopped"]])).toBe(0);
+    expect(correr(otros)).toBe(3);
+    expect(correr([...otros, ["sigev", "online"]])).toBe(1);
+    expect(correr([...otros.slice(1), ["sigev", "stopped"]])).toBe(1);
+    expect(correr([...otros, ["sigev", "stopped"], ["otro", "online"]])).toBe(1);
+    expect(correr([["sir", "stopped"], ...otros.slice(1), ["sigev", "stopped"]])).toBe(1);
+    expect(c2).toContain('  case "$R" in\n    0) pm2 delete sigev ;;\n    3) echo "sigev ya no estaba en el PM2 de root: solo falta guardar la lista" ;;\n    *) exit 1 ;;\n  esac\n  pm2 save\n');
+
+    const e3 = bloques(mudanza()).find((b) => b.includes('crontab - < "$R"'))!;
+    const guardaE3 = e3.indexOf("diff -q <(crontab -l) /root/crontab-root.antes-mudanza-sigev >/dev/null || {");
+    expect(guardaE3).toBeGreaterThan(0);
+    expect(guardaE3).toBeLessThan(e3.indexOf('sudo -u sigev crontab - < "$N"'));
+
+    const recargan = bloques(runbook()).filter((b) => b.includes("systemctl reload nginx") && !b.includes("Vuelve a la anterior") && !b.includes("sigev.redaccion.ar"));
+    expect(recargan).toHaveLength(2);
+    for (const b of recargan) {
+      const i = b.indexOf('[ "$P" = /etc/nginx/sites-available/vecinalciudadela.ar ] || {');
+      expect(i).toBeGreaterThan(0);
+      expect(i).toBeLessThan(b.indexOf("systemctl reload nginx"));
+    }
+  });
 });
 
 // ───────────────────────────── docs/10 y docs/11 ─────────────────────────────
