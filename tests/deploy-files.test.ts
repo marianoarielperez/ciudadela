@@ -529,7 +529,7 @@ echo "@@llamadas"; cat llamadas
 // ───────────────────────────── los scripts ─────────────────────────────
 
 /** Los scripts de deploy/. Cada tarea que suma uno lo agrega acá, en orden alfabético. */
-const SCRIPTS = ["deploy/backup/sigev-backup.sh", "deploy/scripts/deploy.sh"];
+const SCRIPTS = ["deploy/backup/sigev-backup-predeploy.sh", "deploy/backup/sigev-backup.sh", "deploy/scripts/deploy.sh"];
 
 describe("scripts de deploy/", () => {
   it("son los esperados, ni uno más ni uno menos, y los viejos ya no están", () => {
@@ -802,6 +802,106 @@ gpgconf --kill gpg-agent 2>/dev/null; rm -rf "$G"`,
       expect(r.modos).toContain("644 LAST_OK");
       expect(cifrados).toHaveLength(4);
       for (const linea of cifrados) expect(linea).toMatch(/^600 /);
+    },
+  );
+});
+
+// ───────────────────────────── backup previo ─────────────────────────────
+
+describe("deploy/backup: el previo a cada despliegue", () => {
+  const previo = () => leer("deploy", "backup", "sigev-backup-predeploy.sh");
+
+  it("el previo: solo la base sigev, verifica el final del volcado, fuera de /var/sigev/backups, y exige root salvo en la prueba", () => {
+    const codigo = sinComentarios(previo());
+
+    expect(codigo).toContain("set -euo pipefail");
+    expect(codigo).toContain("umask 077");
+    expect(codigo).toContain(`trap 'echo "[backup-predeploy] FAILED at line $LINENO" >&2' ERR`);
+    expect(codigo.match(/\bmysqldump\b/g)).toHaveLength(1);
+    expect(codigo).toContain("mysqldump --single-transaction --routines sigev \\\n");
+    expect(codigo).not.toMatch(/cbinfra|sir_database|rclone/);
+    expect(codigo).toContain("DEST=${SIGEV_PREDEPLOY_DIR:-/var/backups/sigev-predeploy}");
+    expect(codigo).toContain("PASS_FILE=${SIGEV_BACKUP_PASS_FILE:-/root/.sigev_backup_pass}");
+    expect(codigo).not.toContain("/var/sigev/backups");
+    // Exige root (y corta, no solo avisa); se saltea únicamente si la carpeta de destino viene por variable.
+    expect(codigo).toContain(
+      'if [ -z "${SIGEV_PREDEPLOY_DIR:-}" ] && [ "$(id -u)" != 0 ]; then\n  cortar "hay que correrlo como root: /etc/sigev/backup-predeploy.sh"\nfi\n',
+    );
+    expect(codigo.indexOf('[ "$(id -u)" != 0 ]')).toBeLessThan(codigo.indexOf("mkdir -p"));
+    expect(codigo.indexOf('[ "$(id -u)" != 0 ]')).toBeLessThan(codigo.indexOf("mysqldump "));
+    expect(codigo).toContain('"-- Dump completed"*) ;;');
+    expect(codigo).toContain("KEEP=10");
+  });
+
+  /** Corre el backup previo de verdad, con la carpeta de destino por variable (así no exige root). */
+  const ensayarPrevio = (preparar = ":", env: Record<string, string> = {}) =>
+    enCarpetaTemporal((carpeta) => {
+      programasDeMentira(carpeta, MENTIRAS);
+      const script = `${PREPARAR_ENSAYO}
+export SIGEV_PREDEPLOY_DIR="$PWD/destino" SIGEV_BACKUP_PASS_FILE="$PWD/clave"
+DESTINO="$PWD/destino"
+bash "$SCRIPT" > salida.txt 2>&1
+ESTADO=$?
+echo "@@estado"; echo "$ESTADO"
+echo "@@carpeta"; ls -A destino 2>/dev/null
+${INFORMAR_ENSAYO}`;
+      return informe(bash(script, carpeta, { SCRIPT: paraBash("deploy", "backup", "sigev-backup-predeploy.sh"), PREPARAR: preparar, ...env }));
+    });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el previo, corrido de verdad: pide solo sigev, deja su archivo, escribe su ruta y no llama a rclone"), () => {
+    const r = ensayarPrevio();
+
+    expect(r.estado, r.salida).toBe("0");
+    expect(r.bases).toEqual(["sigev"]);
+    expect(r.rclone).toEqual([]);
+    expect(r.carpeta).toHaveLength(1);
+    expect(r.carpeta[0]).toMatch(/^sigev-\d{4}-\d{2}-\d{2}-\d{4}\.sql\.gz\.gpg$/);
+    expect(r.salida).toMatch(new RegExp(`^\\[backup-predeploy\\] OK \\S+/destino/${r.carpeta[0].replaceAll(".", "\\.")}$`, "m"));
+    expect(r.descifrado).toEqual([`${r.carpeta[0]} ok -- Dump completed`]);
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el previo rechaza un volcado que no termina en Dump completed, y no deja ningún archivo"), () => {
+    const r = ensayarPrevio(":", { VOLCADO_CORTADO: "1" });
+
+    expect(r.estado).toBe("1");
+    expect(r.salida).toContain("el volcado no termina en '-- Dump completed'");
+    expect(r.salida).toMatch(/\[backup-predeploy\] FAILED at line \d+/);
+    expect(r.carpeta).toEqual([]);
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el previo conserva los últimos 10 y no toca lo que no es suyo"), () => {
+    const r = ensayarPrevio('mkdir destino; for d in 01 02 03 04 05 06 07 08 09 10 11 12; do echo x > "destino/sigev-2026-01-$d-0000.sql.gz.gpg"; done; echo otro > destino/otro.txt');
+    const backups = r.carpeta.filter((nombre) => nombre.startsWith("sigev-"));
+
+    expect(r.estado, r.salida).toBe("0");
+    expect(backups).toHaveLength(10);
+    expect(backups).not.toContain("sigev-2026-01-01-0000.sql.gz.gpg");
+    expect(backups).not.toContain("sigev-2026-01-03-0000.sql.gz.gpg");
+    expect(backups).toContain("sigev-2026-01-04-0000.sql.gz.gpg");
+    expect(r.carpeta).toContain("otro.txt");
+  });
+
+  it.skipIf(!BASH || !GPG)(conGpg("el previo no pisa un backup del mismo minuto: frena antes de volcar y lo deja como estaba"), () => {
+    // Uno con el nombre de este minuto y otro con el del que viene, por si el reloj cambia de minuto entre medio.
+    const r = ensayarPrevio('mkdir destino; for m in "$(date +%F-%H%M)" "$(date -d "+1 minute" +%F-%H%M)"; do echo anterior > "destino/sigev-$m.sql.gz.gpg"; done');
+
+    expect(r.estado).toBe("1");
+    expect(r.salida).toMatch(/\[backup-predeploy\] ya existe \S+\/destino\/sigev-\S+\.sql\.gz\.gpg \(un backup de este mismo minuto\) y no se pisa/);
+    expect(r.salida).toMatch(/\[backup-predeploy\] FAILED at line \d+/);
+    expect(r.bases).toEqual([]);
+    expect(r.carpeta).toHaveLength(2);
+    // Los dos siguen siendo los de antes: ninguno pasó a ser un .gpg de verdad.
+    expect(r.descifrado).toEqual(r.carpeta.map((nombre) => `${nombre} NO-DESCIFRA`));
+  });
+
+  it.skipIf(!BASH || !GPG || WINDOWS)(
+    WINDOWS ? "permisos: el archivo queda en 600 (SE SALTEA en Windows: chmod no hace nada)" : conGpg("permisos: el archivo queda en 600"),
+    () => {
+      const r = ensayarPrevio();
+
+      expect(r.estado, r.salida).toBe("0");
+      expect(r.modos).toHaveLength(1);
+      expect(r.modos[0]).toMatch(/^600 sigev-/);
     },
   );
 });
