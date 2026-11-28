@@ -3,8 +3,8 @@ title: Seguridad, privacidad y calidad
 subtitle: Sesión, tokens, cupos, cabeceras, archivos, Ley 25.326, auditoría y tests
 series: Serie técnica — Documento 7 de 7
 docx: SIGeV-T7-Seguridad-privacidad-calidad
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -671,7 +671,7 @@ que toca dinero, en el sitio productivo para lo que no—, y varias de las lecci
 caras salieron de ahí.
 
 **Dónde está en el código.** `vitest.config.mts`, `vitest.integration.config.mts`,
-`tests/`, `tests/helpers/`, `package.json`, `deploy.sh`.
+`tests/`, `tests/helpers/`, `package.json`, `deploy/scripts/deploy.sh`. `tests/deploy-files.test.ts` vigila los archivos de `deploy/` y el runbook del servidor.
 
 # 12. Deuda conocida y decisiones abiertas
 

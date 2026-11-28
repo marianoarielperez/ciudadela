@@ -3,8 +3,8 @@ title: Tesorería y Mercado Pago
 subtitle: Cuotas, cobros, recibos, webhook y conciliación
 series: Serie técnica — Documento 5 de 7
 docx: SIGeV-T5-Tesoreria-y-mercadopago
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -911,4 +911,4 @@ integración, en `tests/integration`. El instructivo del sandbox es la Parte J d
 Y en `docs/`: `02-marco-estatutario.md` para los REG-xx citados,
 `06-integracion-mercadopago.md` para el diseño original de la integración,
 `07-plan-de-etapas.md` para la historia de las fases 4A a 4D y
-`11-preparacion-mp-sandbox-turnstile.md` para el sandbox y el crontab.
+`11-preparacion-mp-sandbox-turnstile.md` para el sandbox y para lo que responde cada tarea programada. Los comandos del servidor están en `docs/infra/runbook.md`.

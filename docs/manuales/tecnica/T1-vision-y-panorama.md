@@ -3,8 +3,8 @@ title: Visión y panorama
 subtitle: Qué es SIGeV, cómo está armado y en qué estado está
 series: Serie técnica — Documento 1 de 7
 docx: SIGeV-T1-Vision-y-panorama
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Antes de empezar
@@ -445,7 +445,8 @@ descuido**: hay exclusiones mutuas y limitadores que viven en la memoria del pro
 
 ## Dónde está en el código
 
-El contrato está en `CLAUDE.md`, en la raíz. Al lado vive el script de despliegue, `deploy.sh`.
+El contrato está en `CLAUDE.md`, en la raíz. Los archivos de despliegue viven en `deploy/` (el
+script es `deploy/scripts/deploy.sh`) y el runbook del servidor, en `docs/infra/runbook.md`.
 Las especificaciones y los planes están versionados en `docs/superpowers`.
 
 

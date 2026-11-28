@@ -3,8 +3,8 @@ title: Arquitectura y código
 subtitle: Stack, capas, patrones y componentes compartidos
 series: Serie técnica — Documento 2 de 7
 docx: SIGeV-T2-Arquitectura-y-codigo
-version: 1.0
-date: 11/09/2026
+version: 1.1
+date: 28/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -124,7 +124,7 @@ tira al evaluarse. Eso tiene un corolario de diseño que aparece en el capítulo
 
 ## Dónde está en el código
 
-- `package.json` — dependencias y scripts (`dev`, `build`, `start` en el puerto 3006).
+- `package.json` — dependencias y scripts (`dev`, `build`, `start` en `127.0.0.1:3006`, igual que `deploy/ecosystem.config.cjs`).
 - `src/proxy.ts` y `src/auth.config.ts` — el proxy y el callback que decide.
 - `src/lib/prisma.ts` y `prisma.config.ts` — cliente y configuración del ORM.
 - `src/lib/cache-tags.ts` — las tres etiquetas de caché.
@@ -857,8 +857,8 @@ y el anterior:
    Libro N° 1 y la foto de deuda. Los tres son idempotentes y abortan ante cualquier
    ambigüedad. Si se va a trabajar sobre plazos del re-empadronamiento, sembrar también los
    feriados.
-7. Arrancar con `npm run dev`. Levanta en el puerto 3000; el puerto 3006 es del comando de
-   producción y está en el script, no en el entorno.
+7. Arrancar con `npm run dev`. Levanta en el puerto 3000; el puerto 3006 es el de producción
+   y está en `deploy/ecosystem.config.cjs` y en el script `start`, no en el entorno.
 8. Correr `npm test`. Son 293 archivos de test unitario y no necesitan base.
 9. Para la suite de integración hace falta una base real y migrada y la variable de conexión
    de test. Sin esa variable los cuatro archivos se saltean enteros y la suite pasa en verde
@@ -903,7 +903,9 @@ y el anterior:
 - `prisma/seed.ts` y `prisma/seed-guard.ts` — la siembra y la guarda de usuarios de prueba.
 - `scripts/import-calles.ts`, `scripts/import-padron.ts` y `scripts/import-deuda.ts` — los
   tres importadores fundacionales.
-- `deploy.sh` — el despliegue completo, que es el tema del documento T3.
+- `deploy/scripts/deploy.sh` — el despliegue completo, que es el tema del documento T3. A su
+  lado, en `deploy/`: la configuración de PM2, el crontab, los dos scripts de backup y el
+  archivo de Nginx.
 
 ---
 
