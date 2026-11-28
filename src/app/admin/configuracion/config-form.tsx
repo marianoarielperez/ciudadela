@@ -11,8 +11,8 @@
 // "on"/"" que manda el navegador: el hook lo re-tilda después de cada render.
 // El switch es un checkbox NATIVO con piel de switch: mismo name, mismo
 // value="on", misma semántica de formulario que el checkbox que reemplaza.
-import { useActionState } from "react";
-import { Globe, Mail, UserPlus } from "lucide-react";
+import { useActionState, type ReactNode } from "react";
+import { Globe, UserPlus, Users } from "lucide-react";
 
 import { updateConfigAction } from "./actions";
 import { useSyncedForm, TextField, TextareaField } from "@/components/admin/synced-fields";
@@ -81,7 +81,14 @@ function ConfigSwitch({ name, checked, onChange, label, hint }: {
   );
 }
 
-export function ConfigForm({ initial }: { initial: ConfigFormInitial }) {
+export function ConfigForm({ initial, emailPauses }: {
+  initial: ConfigFormInitial;
+  /** La grilla de pausa de correos (email-pause-grid.tsx). Entra como nodo, igual
+   *  que Tesorería y Feriados en `ConfigTabs`: el form no sabe de ella. Va DENTRO
+   *  del `<form>` porque el panel Avisos vive ahí, y por eso la grilla no puede
+   *  sumar ningún campo con `name` ni ningún botón que envíe (ver su cabecera). */
+  emailPauses: ReactNode;
+}) {
   const [state, formAction, pending] = useActionState(updateConfigAction, {});
   const initialValues = {
     asociateActivo: initial.asociateActivo ? "on" : "",
@@ -191,14 +198,19 @@ export function ConfigForm({ initial }: { initial: ConfigFormInitial }) {
         </Card>
       </TabsContent>
       {/* Tercer bloque, y el primero que NO mira al sitio público: acá se
-          configura a quién le habla el sistema puertas adentro. El título lo
-          dice para que nadie busque estos destinatarios entre los datos de
-          contacto que ve el vecino. */}
+          configura qué correos manda el sistema y a quién le habla puertas
+          adentro. El título lo dice para que nadie busque estos destinatarios
+          entre los datos de contacto que ve el vecino.
+          La grilla de pausa va ARRIBA y sus interruptores no son campos de este
+          formulario: cada uno llama a su propia action, así que "Guardar" no
+          toca una pausa. Lo que sí se guarda con el botón son los destinatarios
+          de más abajo. */}
       <TabsContent value="avisos" forceMount className="space-y-4 pt-2 data-[state=inactive]:hidden">
+        {emailPauses}
         <PanelHeader
-          icon={Mail}
+          icon={Users}
           title="Avisos internos"
-          description="A quién le habla el sistema puertas adentro."
+          description="A quién le habla el sistema puertas adentro. Esto se sigue guardando con el botón Guardar."
         />
         <Card>
           <CardContent className="space-y-4">

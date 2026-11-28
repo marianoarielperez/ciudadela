@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityBadgeVariant, applicationStatusBadgeVariant, arrearsBadgeVariant, backupStateBadgeVariant,
-  cronStateBadgeVariant, feeStatusBadgeVariant, memberStatusBadgeVariant, newsStatusBadgeVariant,
+  cronStateBadgeVariant, emailPauseBadgeVariant, feeStatusBadgeVariant, memberStatusBadgeVariant, newsStatusBadgeVariant,
   pendingReceiptBadgeVariant, receiptBadgeVariant, unmatchedStatusBadgeVariant,
   userAccountBadgeVariant, userRoleBadgeVariant, type BadgeVariant,
 } from "@/lib/admin/status-badges";
@@ -210,5 +210,14 @@ describe("userAccountBadgeVariant", () => {
     const variants = ACCOUNT_STATES.map(userAccountBadgeVariant);
     expect(variants).not.toContain("ghost");
     expect(variants).not.toContain("destructive");
+  });
+});
+
+describe("emailPauseBadgeVariant", () => {
+  // Pausado es una decisión, no una rotura: borde fino, jamás rojo ni el relleno
+  // celeste de "acá hay trabajo". Activo en verde, como el resto de lo vigente.
+  it("activo en verde, pausado en borde fino", () => {
+    expect(emailPauseBadgeVariant(false)).toBe("success");
+    expect(emailPauseBadgeVariant(true)).toBe("outline");
   });
 });

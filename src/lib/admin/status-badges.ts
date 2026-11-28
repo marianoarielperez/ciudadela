@@ -187,3 +187,11 @@ export function reportStatusBadgeVariant(status: ReportStatus): BadgeVariant {
 export function reportKindBadgeVariant(kind: ReportKind): BadgeVariant {
   return kind === "claim" ? "outline" : "secondary";
 }
+
+// El estado de un correo en la grilla de Configuración → Avisos (pausa de
+// correos, spec 2026-11-28). Activo en verde —es lo que sale hoy—; pausado en
+// borde fino, NUNCA ámbar ni rojo: pausar es una decisión del operador, no una
+// rotura, y ninguna pantalla nace en alarma.
+export function emailPauseBadgeVariant(paused: boolean): BadgeVariant {
+  return paused ? "outline" : "success";
+}

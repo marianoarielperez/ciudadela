@@ -12,7 +12,10 @@ import { formatARS, formatDateAR } from "@/lib/format";
 import { MINUTE_TYPE_LABELS, minuteName } from "@/lib/members/labels";
 import { listDivergent } from "@/lib/mp/fee-value-batch";
 import { initialConfigTab } from "@/lib/admin/config-tabs";
+import { buildEmailPauseRows } from "@/lib/admin/email-pause-view";
+import { emailPauses } from "@/lib/email/pauses";
 import { ConfigTabs } from "./config-tabs";
+import { EmailPauseGrid } from "./email-pause-grid";
 import { TesoreriaPanel } from "./tesoreria-panel";
 import { FeriadosPanel } from "./feriados-panel";
 import { StatusStrip } from "./status-strip";
@@ -52,6 +55,7 @@ export default async function ConfigPage(props: {
     mpPlanActiveId,
     mpPlanSharedId,
     digestRecipients,
+    pauseStates,
   ] = await Promise.all([
     configReader.getBool(CONFIG_KEYS.asociateActivo),
     configReader.getBool(CONFIG_KEYS.collaboratorEnabled),
@@ -62,6 +66,10 @@ export default async function ConfigPage(props: {
     configReader.getString(CONFIG_KEYS.mpPlanActiveId),
     configReader.getString(CONFIG_KEYS.mpPlanSharedId),
     configReader.getString(CONFIG_KEYS.digestRecipients),
+    // Pausa de correos: una lectura por las cuatro claves, SIN caché. La pantalla
+    // le dice al operador lo que el mailer va a hacer en el próximo envío, así
+    // que no puede mostrar un estado viejo.
+    emailPauses.list(),
   ]);
 
   // Valor de cuota (M4): el vigente para mostrar, el historial para la lista y
@@ -137,6 +145,22 @@ export default async function ConfigPage(props: {
   const digestCount = parseRecipients(digestRecipients).length;
   const coverageEntries = [...coverage.entries()].sort((a, b) => a[0] - b[0]);
 
+  // Pausa de correos (spec 2026-11-28 §5.5): quién dejó cada pausa. `updatedBy`
+  // es un id sin relación en la tabla, así que se resuelve acá con UNA consulta
+  // por los ids que aparecen (a lo sumo cuatro). Sólo viaja el nombre: la
+  // pantalla no necesita el email de nadie. Una cuenta sin nombre lo dice acá, y
+  // una cuenta que ya no existe la dice la vista.
+  const authorIds = [...new Set(pauseStates.flatMap((s) => (s.updatedBy === null ? [] : [s.updatedBy])))];
+  const authors = authorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: authorIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const userNames = new Map(authors.map((u) => [u.id, u.name?.trim() || "una cuenta sin nombre"]));
+  const pauseRows = buildEmailPauseRows(pauseStates, userNames, new Date());
+  const pausedEmailCount = pauseRows.filter((r) => r.paused).length;
+
   // Nombres de acta del historial: minuteName (tipo + número), nunca el id de
   // la fila. Consulta aparte porque el `take: 30` del combo no garantiza traer
   // las actas viejas que el historial referencia.
@@ -203,12 +227,15 @@ export default async function ConfigPage(props: {
       )}
       {sp.feriado === "1" && <FormMessage kind="success" box>Feriado cargado.</FormMessage>}
       {sp.feriado === "2" && <FormMessage kind="success" box>Feriado borrado.</FormMessage>}
+      {sp.correo === "pausado" && <FormMessage kind="success" box>Envío pausado.</FormMessage>}
+      {sp.correo === "reanudado" && <FormMessage kind="success" box>Envío reanudado.</FormMessage>}
       <StatusStrip
         current={current}
         asociateActivo={asociateActivo}
         collaboratorEnabled={collaboratorEnabled}
         coverage={coverageEntries}
         digestCount={digestCount}
+        pausedEmailCount={pausedEmailCount}
       />
       {/* Suspense: ConfigTabs usa useSearchParams; con force-dynamic el SSR ya
           resuelve la pestaña real y el fallback no llega a verse. */}
@@ -241,6 +268,7 @@ export default async function ConfigPage(props: {
               suggestedDate={suggestedHoliday}
             />
           }
+          emailPauses={<EmailPauseGrid rows={pauseRows} />}
         />
       </Suspense>
     </div>

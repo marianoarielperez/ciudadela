@@ -7,12 +7,16 @@
 // y NO subrutas: los cuatro redirects de actions.ts apuntan a la raíz y no se
 // tocan; una sola URL = una sola guarda de superadmin.
 //
-// El form de 8 claves envuelve sus TRES paneles con `forceMount`
-// (config-form.tsx): updateConfigAction escribe las 8 claves SIEMPRE y trata
+// El form de 9 claves envuelve sus TRES paneles con `forceMount`
+// (config-form.tsx): updateConfigAction escribe las 9 claves SIEMPRE y trata
 // campo ausente como vacío, así que un panel desmontado sería un borrado
 // silencioso. Con forceMount Radix deja el panel montado y VISIBLE: el
 // data-[state=inactive]:hidden de cada panel lo oculta por CSS y los campos
 // siguen viajando en el POST (display:none no saca un control del FormData).
+//
+// La grilla de pausa de correos (`emailPauses`) vive en el panel Avisos, o sea
+// DENTRO de ese form: por eso no suma ningún campo con `name` y sus controles son
+// `<button type="button">` que llaman a su propia action (email-pause-grid.tsx).
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ComponentType, ReactNode } from "react";
 import { CalendarOff, Globe, Mail, UserPlus, Wallet } from "lucide-react";
@@ -30,11 +34,13 @@ const ICONS: Record<ConfigTab["icon"], ComponentType<{ className?: string }>> = 
   "calendar-off": CalendarOff,
 };
 
-export function ConfigTabs({ initial, configInitial, tesoreria, feriados }: {
+export function ConfigTabs({ initial, configInitial, tesoreria, feriados, emailPauses }: {
   initial: ConfigTabId;
   configInitial: ConfigFormInitial;
   tesoreria: ReactNode;
   feriados: ReactNode;
+  /** La grilla de pausa de correos: va dentro del panel Avisos, que es del form. */
+  emailPauses: ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -79,7 +85,7 @@ export function ConfigTabs({ initial, configInitial, tesoreria, feriados }: {
       </div>
       <TabsContent value="tesoreria" className="pt-2">{tesoreria}</TabsContent>
       <TabsContent value="feriados" className="pt-2">{feriados}</TabsContent>
-      <ConfigForm initial={configInitial} />
+      <ConfigForm initial={configInitial} emailPauses={emailPauses} />
     </Tabs>
   );
 }
