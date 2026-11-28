@@ -242,3 +242,325 @@ describe("deploy/cron/sigev.crontab", () => {
     expect(problemasConPorcentaje(`date +%F`)).not.toEqual([]);
   });
 });
+
+// ───────────────────────────── deploy.sh ─────────────────────────────
+
+describe("deploy/scripts/deploy.sh", () => {
+  const script = () => leer("deploy", "scripts", "deploy.sh");
+  const codigo = () => sinComentarios(script());
+  /** Una función del script, tal cual está escrita. */
+  const funcion = (nombre: string) => new RegExp(`^${nombre}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, "m").exec(script())?.[0];
+
+  it("se niega a correr si no es el usuario sigev, y dice el comando correcto", () => {
+    expect(codigo()).toContain('if [ "$(id -un)" != sigev ]; then');
+    expect(codigo()).toContain("sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh");
+    expect(codigo()).toContain('HOME="$(getent passwd sigev | cut -d: -f6)"');
+  });
+
+  it("hace los pasos en orden: código, dependencias, migraciones, semilla, caché, compilación, PM2 y verificación", () => {
+    const pasos = [
+      "set -euo pipefail",
+      "for comando in git node npm npx pm2 curl flock ss; do",
+      "[ -f .env ]",
+      "flock -n 9",
+      "\n  revisar_env\n",
+      "git pull --ff-only",
+      "npm ci --no-audit --no-fund",
+      "npx prisma migrate deploy",
+      "NODE_ENV=production npx prisma db seed",
+      "rm -rf .next/cache/fetch-cache",
+      "npm run build",
+      "pm2 startOrReload deploy/ecosystem.config.cjs --update-env",
+      "pm2 save",
+      'echo "==> Verificación"',
+      'echo "Listo: ',
+    ];
+    const main = codigo().slice(codigo().indexOf("main() {"));
+    const posiciones = pasos.map((paso) => main.indexOf(paso));
+
+    pasos.forEach((paso, i) => expect(posiciones[i], paso).toBeGreaterThanOrEqual(0));
+    expect([...posiciones].sort((a, b) => a - b)).toEqual(posiciones);
+  });
+
+  it("no poda las devDependencies, no usa db push y pone NODE_ENV=production solo en la línea de la semilla", () => {
+    expect(codigo()).not.toMatch(/--omit=dev|db push/);
+    expect(codigo().match(/NODE_ENV=production/g)).toHaveLength(1);
+    expect(codigo()).not.toMatch(/export [^\n]*NODE_ENV/);
+  });
+
+  it("todo va dentro de funciones y el archivo termina con main y exit (git pull puede reemplazarlo mientras corre)", () => {
+    expect(script().endsWith('\nmain "$@"\nexit\n')).toBe(true);
+    for (const nombre of ["leer_env", "revisar_env", "codigo_http", "exigir"]) {
+      expect(funcion(nombre), nombre).toBeDefined();
+      expect(script().indexOf(`${nombre}() {`), nombre).toBeLessThan(script().indexOf("main() {"));
+    }
+    // Fuera de las funciones solo quedan las dos últimas líneas.
+    const fuera = codigo()
+      .replace(/^[a-z_]+\(\) \{\n[\s\S]*?\n\}\n/gm, "")
+      .split("\n")
+      .filter((linea) => linea.trim());
+    expect(fuera).toEqual(['main "$@"', "exit"]);
+  });
+
+  it("la verificación pide /, /ingresar, el 401 de la tarea sin secreto, la sonda con la cabecera (solo si existe) y 127.0.0.1 en el puerto", () => {
+    const verificacion = codigo().slice(codigo().indexOf('echo "==> Verificación"'));
+
+    expect(verificacion).toMatch(/exigir 200 "[^"\n]*" GET \/\n/);
+    expect(verificacion).toMatch(/exigir 200 "[^"\n]*" GET \/ingresar\n/);
+    expect(verificacion).toMatch(/exigir 401 "[^"\n]*503[^"\n]*CRON_SECRET[^"\n]*" POST \/api\/cron\/accrual\n/);
+    expect(verificacion).toMatch(
+      /if \[ -f "\$HOME\/\.cron-header" \]; then\n\s+exigir 400 "[^\n]*" POST '\/api\/cron\/accrual\?force=no' -H @"\$HOME\/\.cron-header"\n/,
+    );
+    expect(verificacion).toContain(`ss -tlnH | awk '{print $4}' | grep -E ':3006$'`);
+    expect(verificacion).toContain('if [ "$escucha" != "127.0.0.1:3006 " ]; then');
+    // Los pedidos van directo a la app, con el Host del sitio.
+    expect(funcion("codigo_http")).toContain(`-H 'Host: vecinalciudadela.ar' "$@" "http://127.0.0.1:3006$ruta"`);
+  });
+
+  it("cada curl tiene un tiempo máximo, y el script no nombra ninguna ruta de /root", () => {
+    const curls = codigo()
+      .split("\n")
+      .filter((linea) => /^\s*curl\s/.test(linea));
+
+    expect(curls.length).toBeGreaterThanOrEqual(2);
+    for (const linea of curls) expect(linea, linea.trim()).toMatch(/\s(-m\s+\d+|--max-time\s+\d+)\b/);
+    expect(codigo()).not.toContain("/root");
+  });
+
+  it("lee el .env con sed, sin ejecutarlo, y los mensajes no muestran valores", () => {
+    expect(funcion("leer_env")).toContain(`sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/\\r$//' -e 's/[[:space:]]*#.*$//'`);
+    expect(codigo()).not.toMatch(/\b(source|eval)\b|^\s*\.\s+\S*\.env/m);
+    // Ningún mensaje de revisar_env interpola el valor leído.
+    const mensajes = (funcion("revisar_env") ?? "").split("\n").filter((linea) => /^\s*echo /.test(linea));
+    expect(mensajes.length).toBeGreaterThanOrEqual(5);
+    for (const mensaje of mensajes) {
+      expect(mensaje).not.toContain("$valor");
+      expect(mensaje).toContain("No se cambió nada.");
+    }
+  });
+
+  it.skipIf(!BASH)(conBash("leer_env lee como dotenv: comentario en la línea, comillas, fin de línea de Windows y variable repetida"), () => {
+    enCarpetaTemporal((carpeta) => {
+      writeFileSync(
+        path.join(carpeta, ".env"),
+        [
+          "UPLOADS_DIR=/var/sigev/uploads             # dev: ./uploads (gitignored)",
+          'RECEIPTS_DIR="/var/sigev/recibos"',
+          "BACKUP_DIR=/var/sigev/backups\r",
+          "REPETIDA=/la/primera",
+          "REPETIDA=/la/ultima   # vale esta",
+          "SIMPLES='/con/simples'",
+          "VACIA=",
+          "",
+        ].join("\n"),
+      );
+      const variables = ["UPLOADS_DIR", "RECEIPTS_DIR", "BACKUP_DIR", "REPETIDA", "SIMPLES", "VACIA", "NO_ESTA"];
+      const r = bash(`${funcion("leer_env")}\nfor v in ${variables.join(" ")}; do printf '%s=[%s]\\n' "$v" "$(leer_env "$v")"; done`, carpeta);
+
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout.trim().split("\n")).toEqual([
+        "UPLOADS_DIR=[/var/sigev/uploads]",
+        "RECEIPTS_DIR=[/var/sigev/recibos]",
+        "BACKUP_DIR=[/var/sigev/backups]",
+        "REPETIDA=[/la/ultima]",
+        "SIMPLES=[/con/simples]",
+        "VACIA=[]",
+        "NO_ESTA=[]",
+      ]);
+    });
+  });
+
+  it.skipIf(!BASH)(conBash("revisar_env: pasa con las tres carpetas; frena, nombrando la variable, si falta, es relativa o no existe"), () => {
+    enCarpetaTemporal((carpeta) => {
+      // El .env se arma adentro de bash para que las rutas sean las de bash ($PWD).
+      const correr = (env: string) =>
+        bash(
+          `mkdir -p u r b\nprintf '%b' "${env}" > .env\n${funcion("leer_env")}\n${funcion("revisar_env")}\nset -euo pipefail\nrevisar_env`,
+          carpeta,
+        );
+
+      const bien = correr("UPLOADS_DIR=$PWD/u   # comentario\\nRECEIPTS_DIR=\\\"$PWD/r\\\"\\r\\nBACKUP_DIR=$PWD/b\\n");
+      expect(bien.status, bien.stderr).toBe(0);
+      expect(bien.stdout + bien.stderr).toBe("");
+
+      for (const [env, variable, mensaje] of [
+        ["UPLOADS_DIR=$PWD/u\\nRECEIPTS_DIR=$PWD/r\\n", "BACKUP_DIR", "falta BACKUP_DIR"],
+        ["UPLOADS_DIR=\\nRECEIPTS_DIR=$PWD/r\\nBACKUP_DIR=$PWD/b\\n", "UPLOADS_DIR", "falta UPLOADS_DIR"],
+        ["UPLOADS_DIR=./uploads\\nRECEIPTS_DIR=$PWD/r\\nBACKUP_DIR=$PWD/b\\n", "UPLOADS_DIR", "ruta absoluta"],
+        ["UPLOADS_DIR=$PWD/u\\nRECEIPTS_DIR=/\\nBACKUP_DIR=$PWD/b\\n", "RECEIPTS_DIR", "ruta absoluta"],
+        ["UPLOADS_DIR=$PWD/u\\nRECEIPTS_DIR=$PWD/no-existe\\nBACKUP_DIR=$PWD/b\\n", "RECEIPTS_DIR", "no existe"],
+      ]) {
+        const r = correr(env);
+        expect(r.status, env).toBe(1);
+        expect(r.stderr, env).toContain(variable);
+        expect(r.stderr, env).toContain(mensaje);
+        expect(r.stderr, env).toContain("No se cambió nada.");
+        // Nunca muestra el valor (una ruta de la carpeta de la prueba).
+        expect(r.stderr, env).not.toContain("sigev-deploy-");
+      }
+    });
+  });
+
+  /** Arma una carpeta con una copia de deploy.sh, un .env, y git, npm, npx, pm2, curl, flock, ss, id y getent de mentira. */
+  const ENSAYO = `
+mkdir -p app/deploy/scripts casa u r b
+cp "$SCRIPT" app/deploy/scripts/deploy.sh
+printf 'UPLOADS_DIR=%s   # comentario\\nRECEIPTS_DIR="%s"\\r\\nBACKUP_DIR=%s\\n' "$PWD/u" "$PWD/r" "$PWD/b" > app/.env
+echo "Authorization: Bearer de-prueba" > casa/.cron-header
+: > llamadas
+export LLAMADAS="$PWD/llamadas" CASA="$PWD/casa" PATH="$PWD/bin:$PATH"
+bash app/deploy/scripts/deploy.sh > salida.txt 2> errores.txt
+ESTADO=$?
+echo "@@estado"; echo "$ESTADO"
+echo "@@salida"; cat salida.txt
+echo "@@errores"; cat errores.txt
+echo "@@llamadas"; cat llamadas
+`;
+  const PROGRAMAS: Record<string, string> = {
+    id: 'echo "${USUARIO:-sigev}"',
+    getent: 'echo "sigev:x:999:999::$CASA:/bin/bash"',
+    git: [
+      'echo "git $*" >> "$LLAMADAS"',
+      'case "$1" in',
+      '  symbolic-ref) [ -z "${HEAD_SEPARADO:-}" ] ;;',
+      '  log) echo "Desplegando abc1234 un commit de prueba" ;;',
+      "  rev-parse) echo abc1234 ;;",
+      "esac",
+    ].join("\n"),
+    npm: 'echo "npm $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"',
+    npx: 'echo "npx $* [NODE_ENV=${NODE_ENV:-}]" >> "$LLAMADAS"',
+    pm2: 'echo "pm2 $*" >> "$LLAMADAS"',
+    flock: 'echo "flock $*" >> "$LLAMADAS"',
+    sleep: "exit 0",
+    ss: 'echo "LISTEN 0 511 ${ESCUCHA:-127.0.0.1:3006} 0.0.0.0:*"; echo "LISTEN 0 128 0.0.0.0:2222 0.0.0.0:*"',
+    // Contesta como la app: 200 en / y en /ingresar, 401 a la tarea sin secreto y 400 a la sonda con la cabecera.
+    curl: [
+      'echo "curl $*" >> "$LLAMADAS"',
+      "metodo=GET; codigo=; falla=; cabecera=; url=",
+      "while [ $# -gt 0 ]; do",
+      '  case "$1" in',
+      "    -X) metodo=$2; shift ;;",
+      "    -w) codigo=1; shift ;;",
+      '    -H) case "$2" in @*) cabecera=1 ;; esac; shift ;;',
+      "    -m|--max-time|-o) shift ;;",
+      "    -fs|-fsS|-f) falla=1 ;;",
+      "    http://*) url=$1 ;;",
+      "  esac",
+      "  shift",
+      "done",
+      'case "$metodo $url" in',
+      '  "GET http://127.0.0.1:3006/") c=200 ;;',
+      '  "GET http://127.0.0.1:3006/ingresar") c=200 ;;',
+      '  "POST http://127.0.0.1:3006/api/cron/accrual") c=${SIN_SECRETO:-401} ;;',
+      '  "POST http://127.0.0.1:3006/api/cron/accrual?force=no") if [ -n "$cabecera" ]; then c=${CON_CABECERA:-400}; else c=401; fi ;;',
+      "  *) c=999 ;;",
+      "esac",
+      '[ -n "$codigo" ] && printf "%s" "$c"',
+      'if [ -n "$falla" ] && [ "$c" -ge 400 ]; then exit 22; fi',
+      "exit 0",
+    ].join("\n"),
+  };
+  const ensayar = (env: Record<string, string> = {}) =>
+    enCarpetaTemporal((carpeta) => {
+      programasDeMentira(carpeta, PROGRAMAS);
+      // vitest corre con NODE_ENV=test: el ensayo arranca sin NODE_ENV, como la consola de sigev.
+      const r = bash(ENSAYO, carpeta, { SCRIPT: paraBash("deploy", "scripts", "deploy.sh"), NODE_ENV: "", ...env });
+      const s = secciones(r.stdout);
+      return { estado: s.estado?.[0], salida: s.salida ?? [], errores: (s.errores ?? []).join("\n"), llamadas: s.llamadas ?? [] };
+    });
+
+  it.skipIf(!BASH)(conBash("corrido de verdad con programas de mentira: los pasos salen en orden y termina en Listo"), () => {
+    const r = ensayar();
+
+    expect(r.estado, r.errores).toBe("0");
+    expect(r.errores).toBe("");
+    expect(r.llamadas.filter((linea) => !linea.startsWith("curl "))).toEqual([
+      "flock -n 9",
+      "git symbolic-ref -q HEAD",
+      "git pull --ff-only",
+      "git log -1 --format=Desplegando %h %s (%ci)",
+      "npm ci --no-audit --no-fund [NODE_ENV=]",
+      "npx prisma migrate deploy [NODE_ENV=]",
+      "npx prisma db seed [NODE_ENV=production]",
+      "npm run build [NODE_ENV=]",
+      "pm2 startOrReload deploy/ecosystem.config.cjs --update-env",
+      "pm2 save",
+      "git rev-parse --short HEAD",
+    ]);
+    // La sonda de la cabecera lee el archivo de la carpeta de sigev, no lo pasa por la línea de comandos.
+    expect(r.llamadas.filter((linea) => linea.includes("force=no"))).toEqual([
+      expect.stringMatching(/^curl .* -X POST -H Host: vecinalciudadela\.ar -H @\S+\/casa\/\.cron-header http:\/\/127\.0\.0\.1:3006\/api\/cron\/accrual\?force=no$/),
+    ]);
+    expect(r.salida.at(-1)).toMatch(/^Listo: abc1234 /);
+  });
+
+  it.skipIf(!BASH)(conBash("corrido como otro usuario se niega antes de llamar a nada"), () => {
+    const r = ensayar({ USUARIO: "root" });
+
+    expect(r.estado).toBe("1");
+    expect(r.errores).toContain("correr como sigev: sudo -u sigev -H bash /srv/sigev/app/deploy/scripts/deploy.sh");
+    expect(r.llamadas).toEqual([]);
+  });
+
+  it.skipIf(!BASH)(conBash("la verificación frena si la cabecera no coincide, si falta CRON_SECRET o si el puerto escucha en todas las direcciones"), () => {
+    const cabecera = ensayar({ CON_CABECERA: "401" });
+    expect(cabecera.estado).toBe("1");
+    expect(cabecera.errores).toMatch(/force=no respondió 401 y tenía que responder 400.*\.cron-header y CRON_SECRET/);
+
+    const secreto = ensayar({ SIN_SECRETO: "503" });
+    expect(secreto.estado).toBe("1");
+    expect(secreto.errores).toMatch(/respondió 503 y tenía que responder 401.*falta CRON_SECRET/);
+
+    const abierto = ensayar({ ESCUCHA: "*:3006" });
+    expect(abierto.estado).toBe("1");
+    expect(abierto.errores).toContain("tiene que escuchar solo en 127.0.0.1");
+    for (const r of [cabecera, secreto, abierto]) expect(r.salida.join("\n")).not.toContain("Listo:");
+  });
+
+  it.skipIf(!BASH)(conBash("con el HEAD separado (una vuelta atrás) no hace git pull"), () => {
+    const r = ensayar({ HEAD_SEPARADO: "1" });
+
+    expect(r.estado, r.errores).toBe("0");
+    expect(r.llamadas).not.toContain("git pull --ff-only");
+    expect(r.salida.join("\n")).toContain("HEAD separado (vuelta atrás): no se hace git pull.");
+  });
+});
+
+// ───────────────────────────── los scripts ─────────────────────────────
+
+/** Los scripts de deploy/. Cada tarea que suma uno lo agrega acá, en orden alfabético. */
+const SCRIPTS = ["deploy/scripts/deploy.sh"];
+
+describe("scripts de deploy/", () => {
+  it("son los esperados, ni uno más ni uno menos, y los viejos ya no están", () => {
+    const enDisco = ["deploy/scripts", "deploy/backup"].flatMap((carpeta) =>
+      existe(carpeta)
+        ? readdirSync(path.join(RAIZ, carpeta))
+            .filter((archivo) => archivo.endsWith(".sh"))
+            .map((archivo) => `${carpeta}/${archivo}`)
+        : [],
+    );
+
+    expect(enDisco.sort()).toEqual(SCRIPTS);
+    expect(existe("deploy.sh")).toBe(false);
+  });
+
+  it("están en el índice de git con modo ejecutable (100755)", () => {
+    const git = spawnSync("git", ["ls-files", "-s", "--", ...SCRIPTS], { cwd: RAIZ, encoding: "utf8" });
+
+    expect(git.status, git.stderr).toBe(0);
+    const modos = git.stdout
+      .split("\n")
+      .filter(Boolean)
+      .map((linea) => `${linea.split(" ")[0]} ${linea.split("\t")[1]}`);
+    expect(modos).toEqual(SCRIPTS.map((script) => `100755 ${script}`));
+  });
+
+  it.skipIf(!BASH)(conBash("todos pasan bash -n"), () => {
+    for (const script of SCRIPTS) {
+      const r = bash(`bash -n "${script}"`, RAIZ);
+      expect(r.stderr, script).toBe("");
+      expect(r.status, script).toBe(0);
+    }
+  });
+});
