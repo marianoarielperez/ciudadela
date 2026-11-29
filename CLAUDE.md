@@ -800,10 +800,21 @@ a la línea de base. El detalle está en `docs/07` y los informes en
 `.superpowers/sdd/simulacro/`. Sigue en pie el pendiente operativo de la 6A: correr
 `scripts/fix-withdrawal-reasons.ts` en el VPS.
 
-**Estado comprobado el 28/11/2026:** producción corre el commit `d449b24`, desplegado
-ese día con `deploy/scripts/deploy.sh`, con las 24 migraciones aplicadas; `main` lleva
-encima solo commits de documentación. Todo lo que este apartado nombra está mergeado y
-desplegado, también lo que más abajo se describe por su rama de origen.
+**Estado comprobado el 29/11/2026:** producción corre el commit `7c01df6`, desplegado
+ese día con `deploy/scripts/deploy.sh` (runbook 4.1), con las 24 migraciones aplicadas.
+Todo lo que este apartado nombra está mergeado y desplegado, también lo que más abajo se
+describe por su rama de origen.
+
+La **pausa de correos por tipo está CERRADA, MERGEADA y DESPLEGADA** (29/11/2026,
+`7c01df6`; spec `2026-11-28-pausa-correos-design.md`): en Configuración → Avisos se
+pausan o reanudan cuatro correos (recordatorio de vencimiento, recordatorio de pago a
+solicitudes, resumen diario y alerta de reportes a la Comisión) y los otros 22 quedan
+siempre activos. **Los dos recordatorios nacen pausados por código** y en producción no
+hay ninguna fila `correo_pausado:*`, así que hoy no salen; antes del lanzamiento hay que
+reanudarlos (o decidir dejarlos pausados), paso del checklist de `docs/07`. Sin
+migración. Pendiente de mirar: la corrida del recordatorio del 30/11 a las 10:00 tiene
+que cerrar en 200 con `sent: 0`, `paused` igual a los candidatos con casilla y ninguna
+`Notification` nueva de `fee_reminder` para 2026-11.
 
 La **exención de cuota (Art. 7 inc. a.4) está CERRADA, MERGEADA y DESPLEGADA**
 (27/08/2026, merge `a609979`): cinco tareas —el dominio con su
