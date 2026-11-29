@@ -40,7 +40,15 @@ export const INCOME_METHOD_LABELS: Record<IncomeMethod, string> = {
 // ingresos y el de la bandeja sin conciliar ofrecen exactamente lo mismo. Si el
 // cliente decide que no las quiere, sacarlas es borrar el `options`/`<datalist>`
 // de los dos lados y esta constante.
-export const INCOME_CONCEPT_SUGGESTIONS = ["Alquiler del salón", "Evento", "Rifa", "Donación"];
+export const INCOME_CONCEPT_SUGGESTIONS = [
+  "Alquiler del salón",
+  "Alquiler de stand",
+  "Taller, evento o actividad",
+  "Rifa o bono contribución",
+  "Buffet o cantina",
+  "Donación",
+  "Subsidio",
+];
 
 /** La aclaración que acompaña a esas sugerencias. Va en los dos formularios: un
  *  desplegable sin explicación es lo más fácil de leer como lista cerrada. */
