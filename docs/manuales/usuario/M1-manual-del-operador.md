@@ -3,8 +3,8 @@ title: Manual del operador
 subtitle: El panel de administración para la Comisión Directiva
 series: Manual de usuario
 docx: SIGeV-M1-Manual-del-operador
-version: 1.2
-date: 28/11/2026
+version: 1.3
+date: 29/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -639,39 +639,76 @@ la numeración no puede tener huecos.
 
 ![La bandeja Sin conciliar](../img/m1/20-tesoreria-sin-conciliar.png)
 
-![Una fila abierta para repartir el cobro entre socios](../img/m1/21-tesoreria-reparto.png)
-
-Acá caen los cobros que entraron por Mercado Pago y el sistema **no supo de qué socio son**. La
+Acá caen los cobros que entraron por Mercado Pago y el sistema **no pudo atribuir solo**. La
 columna Motivo dice por qué.
 
 | Motivo | Qué pasó |
 |---|---|
-| Sin referencia | Llegó una transferencia o un pago suelto, sin dato del socio |
+| Sin referencia | Llegó una transferencia o un pago suelto, sin dato del socio ni de a qué corresponde |
 | Suscripción sin vincular | Un débito de una suscripción que nadie ató a una ficha |
 | Solicitud inexistente | El pago dice ser de una solicitud que no existe |
 | Segundo cobro de ingreso | Ya se le había cobrado el ingreso |
 | Cesante sin deuda | Le cobraron a alguien dado de baja que no debe nada |
-| Rechazado por tesorería | Alguien lo descartó antes |
+| Rechazado por tesorería | Mercado Pago cobró y tesorería rechazó el asiento por una regla; el motivo exacto está en la auditoría |
 
-Cada fila tiene el enlace **Resolver**, que abre la ficha con los datos del cobro, el motivo
-explicado y tres salidas.
+Cada fila tiene el enlace **Resolver**, que abre la ficha del cobro. A la izquierda quedan los
+datos del cobro (importe, fecha, pagador, referencia, estado y el motivo explicado); a la
+derecha, la decisión. En el celular una va debajo de la otra.
 
-**Aplicarlo a socios.** Buscá al socio en **Reparto** y agregalo. Si el cobro es de varios,
-agregalos a todos y repartí el importe entre ellos, hasta cinco por fila. Para cada parte elegís
-el concepto y, si es cuotas, la cantidad y el monto.
+![Resolver un cobro: la pantalla pregunta de qué es antes de mostrar ningún formulario](../img/m1/21-tesoreria-resolver.png)
+
+**La pregunta.** Un cobro Pendiente abre con **¿De qué es este cobro?** y dos tarjetas del mismo
+peso. Ninguna viene elegida y hasta que confirmes un formulario no se registra nada. Mucha de la
+plata que cae acá no es de ningún socio (un alquiler del salón, una rifa), así que la pantalla no
+da por hecho que lo sea.
+
+- **De uno o más socios**: cuotas sociales, un aporte voluntario o extraordinario. Se puede
+  repartir entre hasta cinco socios y emite un recibo por socio. Si el email del pagador es el
+  de algún socio, la tarjeta lo avisa ("1 socio tiene cargado el email del pagador."). Es un
+  dato para orientarte: no elige por vos.
+- **Ingreso no societario**: plata de la asociación que no es de ningún socio. Va a Otros
+  ingresos y no emite recibo.
+- **Descartar este cobro**: no es una tarjeta sino un enlace chico debajo, para lo que no es
+  plata de la vecinal (un cobro de prueba, un error de Mercado Pago).
+
+Si el cobro viene de una **suscripción sin vincular**, arriba de las tarjetas aparece un aviso:
+lo habitual es vincular la suscripción desde Suscripciones, y entonces la fila se aplica sola.
+
+Al elegir una salida, las tarjetas se achican a una línea, **Este cobro es: …**, con el enlace
+**Cambiar**, y aparece solo el formulario de esa salida. **Cambiar** vuelve a la pregunta y
+empieza de nuevo: descarta los socios agregados y la búsqueda.
+
+**De uno o más socios.** El panel **Reparto entre socios** propone a quienes tienen cargado el
+email del pagador. Buscá al socio y agregalo. Si el cobro es de varios, agregalos a todos y
+repartí el importe entre ellos, hasta cinco por fila. Para cada parte elegís el concepto y, si es
+cuotas, la cantidad y el monto.
 
 La suma de las partes tiene que dar **exactamente** el importe sin asignar. Al confirmar, el
 sistema muestra primero la vista previa —qué meses le imputa a cada uno— y recién después
 escribe. Sale **un recibo por socio**, cada uno con su número.
 
-Si una fila queda repartida a medias pasa a **Parcial** y sigue en la bandeja con el saldo.
-Cuando la suma aplicada alcanza el total, queda **Aplicado**.
+**Parcial.** Si una fila queda repartida a medias pasa a **Parcial** y sigue en la bandeja con el
+saldo. Ahí no hay pregunta: abre directo en **Asignar el resto a socios**, porque lo que ya se
+aplicó a un socio ya dijo de qué es el cobro. Para registrarlo como ingreso no societario,
+primero hay que anular ese recibo. Cuando la suma aplicada alcanza el total, queda **Aplicado**.
 
-**Registrar como ingreso no societario.** Si la plata no es de un socio —un alquiler del salón,
-una rifa—, esta salida la manda a Otros ingresos. No emite recibo.
+**Registrar como ingreso no societario.** Con **Ingreso no societario** elegido, el panel pide
+el concepto y una nota opcional.
 
-**Descartar este pago.** Para lo que no corresponde imputar. Si otra persona ya resolvió la
-fila, aparece "Esta fila ya fue resuelta."
+![Registrar un cobro como ingreso no societario, con el concepto rápido "Alquiler del salón" marcado](../img/m1/21b-tesoreria-ingreso.png)
+
+Arriba del campo **Concepto** hay botones rápidos: Alquiler del salón, Alquiler de stand,
+Taller, evento o actividad, Rifa o bono contribución, Buffet o cantina, Donación y Subsidio. Un
+toque escribe ese texto en el campo; el campo sigue siendo de texto libre, así que podés
+corregirlo o escribir otro concepto. El botón **Registrar el ingreso** no emite recibo: la serie
+numerada es de las cuotas sociales. Si el cobro ya se había registrado como ingreso y ese
+registro se anuló, no se puede registrar de nuevo: la tarjeta lo dice y enlaza al ingreso
+anulado.
+
+**Descartar este cobro.** Desde el enlace de abajo de la pregunta se abre el panel **Descartar
+este cobro**, que pide el motivo. Es para lo que no corresponde imputar; queda escrito en la
+fila. Si la plata entró y es de la asociación, el panel manda a registrarla como ingreso no
+societario. Si otra persona ya resolvió la fila, aparece "Esta fila ya fue resuelta."
 
 Un cobro de cuotas aplicado desde acá figura con el medio **Mercado Pago**, también cuando fue
 una transferencia; un aporte voluntario o extraordinario lleva su propio rótulo.
@@ -1190,9 +1227,10 @@ referencia o de una suscripción sin vincular, está ahí esperando que alguien 
 aparece, puede que todavía no haya llegado el aviso de Mercado Pago; la conciliación diaria lo
 recupera solo.
 
-**Hay un pago en la bandeja y no sé de quién es.** Abrilo con **Resolver**: aplicalo al socio,
-repartilo entre varios, o registralo como ingreso no societario. Descartar es la última opción y
-queda registrada.
+**Hay un pago en la bandeja y no sé de quién es.** Abrilo con **Resolver**: la pantalla te
+pregunta de qué es el cobro. Si es de un socio, aplicalo o repartilo entre varios; si es de la
+asociación (un alquiler, una rifa), registralo como ingreso no societario. Descartar es la
+última opción y queda registrada.
 
 **Anulé un recibo por error.** No se desanula. Las cuotas volvieron a pendientes: volvé a cobrar y
 emití un recibo nuevo. El anulado queda en la lista con su motivo.

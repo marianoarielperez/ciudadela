@@ -57,9 +57,17 @@ El **679 se creó ANTES de convocar** el re-empadronamiento: la cohorte se conge
 - **Exención de cuota** (superadmin): socio **680**, 12 meses, **septiembre 2026 a agosto
   2027**, acta N° 124, nota "Contribucion en especie: pintura de la sede (caso de prueba
   para los manuales)". Fila `fee_exemptions` id **4**.
-- **Bandeja Sin conciliar**: `npx tsx scripts/dev/seed-unmatched.ts 18000
-  vecino.prueba@example.com` → fila **62**, $ 18.000,00, `dev-1789224842469`, motivo
-  "sin referencia".
+- **Bandeja Sin conciliar**: `npx tsx scripts/dev/seed-unmatched.ts 20000` (corrida dos
+  veces) → filas **91** y **92**, $ 20.000,00 cada una, abiertas, motivo "sin referencia". Las
+  dos capturas del M1 (`21-tesoreria-resolver` y `21b-tesoreria-ingreso`) las usan así:
+  - **Fila 91**: se le puso como email del pagador el del socio de prueba **678** (el único
+    dato de la fila que apunta a una ficha), para que la tarjeta "De uno o más socios" muestre
+    la pista "1 socio tiene cargado el email del pagador." (`UPDATE unmatched_payments SET
+    payer_email = <email del 678> WHERE id = 91`). Es la captura de la pregunta.
+  - **Fila 92**: se dejó sin pagador. La captura abre `?es=ingreso` y hace clic en el botón
+    rápido "Alquiler del salón".
+  Si hay que volver a sembrarlas, los ids cambian: actualizarlos en `capture-plan.ts`. (La fila
+  62 anterior ya no se usa.)
 - **Suscripciones de MP**: las 7 filas de `mp_subscriptions` que tenían `member_id`
   apuntaban a socios REALES del padrón (seis fichas reales del padrón, identificadas por id en la base local).
   La pantalla no tiene buscador, así que se **repuntaron por SQL a las fichas ficticias**

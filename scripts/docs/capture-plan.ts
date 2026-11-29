@@ -9,7 +9,7 @@
 //     pendientes y el recibo 2026-00011;
 //   - solicitud de alta 32 en cola ("Camino Feliz, Vecina", datos inventados);
 //   - reporte 19 (N° 4, reclamo recibido) del socio 678;
-//   - fila 62 de la bandeja Sin conciliar ($ 18.000, sembrada con
+//   - filas 91 y 92 de la bandeja Sin conciliar ($ 20.000, sembradas con
 //     `scripts/dev/seed-unmatched.ts`);
 //   - noticia 63 en borrador.
 //
@@ -203,7 +203,22 @@ export const CAPTURES: Capture[] = [
   { manual: "m1", file: "18-tesoreria-efectivo", role: "admin", url: "/admin/tesoreria/efectivo?socio=678", fullPage: true },
   { manual: "m1", file: "19-tesoreria-recibos", role: "admin", url: "/admin/tesoreria/recibos?q=Prueba", fullPage: true },
   { manual: "m1", file: "20-tesoreria-sin-conciliar", role: "admin", url: "/admin/tesoreria/sin-conciliar", fullPage: true },
-  { manual: "m1", file: "21-tesoreria-reparto", role: "admin", url: "/admin/tesoreria/sin-conciliar/62", fullPage: true },
+  // Fila 91: abierta, "Sin referencia", con el email de un socio de prueba como
+  // pagador (la tarjeta de socios muestra la pista). Fila 92: abierta y sin
+  // pagador; el `prepare` marca el botón rápido "Alquiler del salón". Ver
+  // `docs/manuales/img/SIEMBRA.md` §4.
+  { manual: "m1", file: "21-tesoreria-resolver", role: "admin", url: "/admin/tesoreria/sin-conciliar/91", fullPage: true },
+  {
+    manual: "m1",
+    file: "21b-tesoreria-ingreso",
+    role: "admin",
+    url: "/admin/tesoreria/sin-conciliar/92?es=ingreso",
+    fullPage: true,
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Alquiler del salón" }).click();
+      await page.waitForTimeout(300);
+    },
+  },
   { manual: "m1", file: "22-tesoreria-suscripciones", role: "admin", url: "/admin/tesoreria/suscripciones", fullPage: true },
   { manual: "m1", file: "23-tesoreria-otros-ingresos", role: "admin", url: "/admin/tesoreria/otros-ingresos", fullPage: false }, // viewport: la columna "Registró" con el nombre del operador queda fuera,
   { manual: "m1", file: "24-tesoreria-exenciones", role: "admin", url: "/admin/tesoreria/exenciones", fullPage: true },
