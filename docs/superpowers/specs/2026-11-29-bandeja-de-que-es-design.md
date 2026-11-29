@@ -32,6 +32,9 @@ La pantalla empuja hacia la salida menos frecuente.
   mismos campos con los mismos `name`), `registerSplitPayment`, `recordOtherIncome`, el
   descarte ni nada de `src/lib/treasury`, `src/lib/mp` o `prisma`. La verificación final
   lo audita con `git diff --stat`. La suite existente pasa sin tocar una aserción.
+  **Única excepción en `src/lib/treasury`:** la constante de texto
+  `INCOME_CONCEPT_SUGGESTIONS` de `labels.ts` (ver §5, punto 4). Es copy de pantalla, no
+  lógica, y la comparte el formulario de Otros ingresos, que recibe la lista nueva.
 - Shell del panel: `FormMessage`, `EmptyState`, tokens `--success`/`--warning`, targets
   ≥44 px, `outline-hidden` + `focus-visible:ring-2 focus-visible:ring-ring`.
 - UI en es-AR; código en inglés.
@@ -57,8 +60,12 @@ La pantalla empuja hacia la salida menos frecuente.
    un link chico para descartar.
 3. **Pista:** si el email del pagador es el de algún socio, la tarjeta de socios lo dice
    como dato ("1 socio tiene cargado el email del pagador."), sin elegir nada.
-4. **Concepto del ingreso:** botones rápidos (Alquiler del salón, Evento, Rifa,
-   Donación) que completan un campo que sigue siendo texto libre.
+4. **Concepto del ingreso:** botones rápidos que completan un campo que sigue siendo
+   texto libre. La lista pasa de cuatro a siete (Mariano, al aprobar la spec):
+   "Alquiler del salón", "Alquiler de stand", "Taller, evento o actividad", "Rifa o bono
+   contribución", "Buffet o cantina", "Donación", "Subsidio o aporte", en ese orden.
+   Reemplaza a `INCOME_CONCEPT_SUGGESTIONS` y llega también al desplegable de Otros
+   ingresos.
 5. **Suscripción sin vincular:** la misma pregunta, con un aviso arriba que manda a
    vincularla (después de la revisión de la spec).
 6. **Disposición:** en pantalla ancha, los datos del cobro en una columna angosta a la
