@@ -697,13 +697,29 @@ el concepto y una nota opcional.
 
 ![Registrar un cobro como ingreso no societario, con el concepto rápido "Alquiler del salón" marcado](../img/m1/21b-tesoreria-ingreso.png)
 
-Arriba del campo **Concepto** hay botones rápidos: Alquiler del salón, Alquiler de stand,
-Taller, evento o actividad, Rifa o bono contribución, Buffet o cantina, Donación y Subsidio. Un
-toque escribe ese texto en el campo; el campo sigue siendo de texto libre, así que podés
+Arriba del campo **Concepto** hay siete botones rápidos:
+
+- "Alquiler del salón"
+- "Alquiler de stand"
+- "Taller, evento o actividad"
+- "Rifa o bono contribución"
+- "Buffet o cantina"
+- "Donación"
+- "Subsidio"
+
+Un toque escribe ese texto en el campo; el campo sigue siendo de texto libre, así que podés
 corregirlo o escribir otro concepto. El botón **Registrar el ingreso** no emite recibo: la serie
-numerada es de las cuotas sociales. Si el cobro ya se había registrado como ingreso y ese
-registro se anuló, no se puede registrar de nuevo: la tarjeta lo dice y enlaza al ingreso
+numerada es de las cuotas sociales.
+
+Si el cobro ya se había registrado como ingreso y ese registro se anuló, no se puede registrar de
+nuevo. En la pantalla de la pregunta, la tarjeta **Ingreso no societario** aparece deshabilitada
+(borde punteado, sin enlace) con la explicación y un enlace **Ver ese ingreso** al ingreso
 anulado.
+
+**Reembolsado.** Si Mercado Pago le devolvió la plata al pagador, la ficha muestra la tarjeta
+**Reembolsado por Mercado Pago** y no hace ninguna pregunta: esa plata ya no es de la asociación
+ni de un socio, así que no se ofrece repartirla ni registrarla como ingreso. La única salida es
+**Descartar este cobro**.
 
 **Descartar este cobro.** Desde el enlace de abajo de la pregunta se abre el panel **Descartar
 este cobro**, que pide el motivo. Es para lo que no corresponde imputar; queda escrito en la
