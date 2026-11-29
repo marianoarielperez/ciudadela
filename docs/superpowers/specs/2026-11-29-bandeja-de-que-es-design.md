@@ -59,7 +59,9 @@ La pantalla empuja hacia la salida menos frecuente.
    como dato ("1 socio tiene cargado el email del pagador."), sin elegir nada.
 4. **Concepto del ingreso:** botones rápidos (Alquiler del salón, Evento, Rifa,
    Donación) que completan un campo que sigue siendo texto libre.
-5. **Disposición:** en pantalla ancha, los datos del cobro en una columna angosta a la
+5. **Suscripción sin vincular:** la misma pregunta, con un aviso arriba que manda a
+   vincularla (después de la revisión de la spec).
+6. **Disposición:** en pantalla ancha, los datos del cobro en una columna angosta a la
    izquierda y la decisión a la derecha, más ancha; en el celular, uno debajo del otro.
 
 ## 6. Diseño
@@ -140,8 +142,26 @@ ingresos y del manual; un cuarto nombre para lo mismo confunde.
   - **Pista** en la tarjeta de socios, sólo si `membersByEmail` devuelve algo: "1 socio
     tiene cargado el email del pagador." / "N socios tienen cargado…". Sin nombres ni
     números en la tarjeta: el detalle está adentro.
-  - **Reembolsado** no llega acá (es otra vista), así que la tarjeta de ingreso siempre
-    se ofrece en `ask`.
+  - **Reembolsado** no llega acá (es otra vista).
+  - **Ingreso ya registrado y anulado** (decisión de Claude, tras la revisión de la
+    spec): anular un ingreso devuelve la fila a Pendiente, pero volver a registrarlo
+    falla siempre (`voided_previous`: el unique de `mpPaymentId` no se libera). Para no
+    llevar al operador a un rechazo seguro después de escribir el concepto, la página
+    busca `otherIncome` por `mpPaymentId` también en `ask`, y si existe con `voidedAt`
+    la tarjeta de ingreso **no es un enlace**: se ve atenuada por superficie y control
+    (borde punteado, ícono al 50 %, nunca `opacity` sobre el texto, mismo criterio que
+    la tarjeta de colaborador) y dice "Este cobro ya se registró como ingreso no
+    societario y ese registro se anuló: no se puede registrar de nuevo." con el enlace
+    "Ver ese ingreso" a `/admin/tesoreria/otros-ingresos?ingreso={id}`. Si alguien
+    llega igual a `?es=ingreso`, el formulario muestra el mismo texto en vez de los
+    campos.
+- **Aviso de suscripción sin vincular** (acordado con Mariano): si `row.reason` es
+  `no_subscription`, entre la pregunta y las tarjetas va un `FormMessage kind="neutral"
+  box`: "Viene de una suscripción de débito que no está vinculada a ningún socio. Lo
+  habitual es [vincularla en Suscripciones]: esta fila se aplica sola." (enlace a
+  `/admin/tesoreria/suscripciones`). Los demás motivos no llevan aviso: el motivo ya
+  está explicado en la columna de la evidencia. `resolveView` no cambia: el aviso
+  depende sólo del motivo y se decide en la vista.
 - Debajo, texto chico: "¿No es plata de la vecinal, como un cobro de prueba o un error de
   Mercado Pago?" + enlace "Descartar este cobro" (`?es=descartar`, `min-h-11`).
 
@@ -206,7 +226,8 @@ debajo, y la tarjeta del estado resuelto. Sólo cambian de lugar por la grilla n
 - La suite existente (`unmatched-actions-auth`, `treasury-split*`,
   `treasury-other-income`, `mp-unmatched`) pasa sin tocar una aserción.
 - Verificación en el navegador local con la fila sembrada (`scripts/dev/seed-unmatched.ts`):
-  `ask` con y sin pista de email, cada salida, "Cambiar", agregar y quitar al último
+  `ask` con y sin pista de email, con el aviso de suscripción sin vincular, con un
+  ingreso anulado (tarjeta deshabilitada), cada salida, "Cambiar", agregar y quitar al último
   socio (no vuelve a la pregunta), rechazo del ingreso sin concepto (el texto no se
   borra), Parcial, Reembolsado, Resuelta, celular (375 px) y modo oscuro.
 

@@ -70,10 +70,10 @@
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
   .layout { display: grid; gap: 20px; align-items: start; grid-template-columns: minmax(0, 1fr); }
-  .frame:not(.phone) .layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); }
+  @media (min-width: 960px) { .frame:not(.phone) .layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
   .card { border: 1px solid var(--border); border-radius: 12px; background: var(--card); min-width: 0; }
   .evidence { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
-  .frame:not(.phone) .evidence { position: sticky; top: 16px; }
+  @media (min-width: 960px) { .frame:not(.phone) .evidence { position: sticky; top: 16px; } }
   .evidence h2 { margin: 0; font-size: 15px; font-weight: 600; }
   .amount { margin: 0; font-family: var(--mono); font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; }
   dl.kv { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
@@ -96,7 +96,7 @@
   .q p { margin: 0; color: var(--muted-fg); max-width: 62ch; }
 
   /* Las dos salidas, del mismo peso */
-  .choices { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .choices { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
   .choice { display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); text-decoration: none; min-height: 44px; transition: border-color .12s, background .12s; }
   .choice:hover { border-color: var(--primary); background: var(--primary-tint); }
   .choice .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-tint); color: var(--primary); }
@@ -158,6 +158,7 @@
     <button type="button" data-state="descartar" aria-pressed="false">4. Descartar</button>
     <button type="button" data-state="parcial" aria-pressed="false">5. Parcial</button>
     <button type="button" data-state="reembolso" aria-pressed="false">6. Reembolsado</button>
+    <button type="button" data-state="sub" aria-pressed="false">7. Suscripción sin vincular</button>
     <span class="sep" aria-hidden="true"></span>
     <button type="button" id="phone" aria-pressed="false">Ver como celular</button>
   </div>
@@ -203,6 +204,7 @@
     <h2>¿De qué es este cobro?</h2>
     <p>Elegí una opción para seguir. Hasta que confirmes, no se registra nada.</p>
   </div>
+  <div class="msg neutral new" data-only="sub"><p>Viene de una suscripción de débito que no está vinculada a ningún socio. Lo habitual es <a href="#">vincularla en Suscripciones</a>: esta fila se aplica sola.</p></div>
   <div class="choices new">
     <a class="choice" href="#" data-go="socios">
       <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
@@ -214,7 +216,7 @@
     <a class="choice" href="#" data-go="ingreso">
       <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg></span>
       <h3>Ingreso no societario</h3>
-      <p class="what">Alquiler del salón, un evento, una rifa, una donación: plata de la vecinal que no es de ningún socio.</p>
+      <p class="what">Alquiler del salón, un evento, una rifa, una donación: plata de la asociación que no es de ningún socio.</p>
       <p class="then"><b>Va a Otros ingresos, sin recibo</b><span class="go">Elegir</span></p>
     </a>
   </div>
@@ -277,7 +279,7 @@
     <div class="field">
       <label for="reason-in">Motivo</label>
       <input type="text" id="reason-in" placeholder="Por qué esta plata no se le imputa a nadie">
-      <p class="hint">Queda escrito en la fila. Descartar es para lo que <strong>no</strong> es plata de la vecinal: un cobro de prueba, un error de Mercado Pago. Si la plata entró y es de la asociación, volvé y elegí "Ingreso no societario".</p>
+      <p class="hint">Queda escrito en la fila. Descartar es para lo que <strong>no</strong> es plata de la vecinal: un cobro de prueba, un error de Mercado Pago. Si la plata entró y es de la asociación, <a href="#" data-go="ingreso">registrala como ingreso no societario</a>.</p>
     </div>
     <button type="button" class="btn danger">Descartar</button>
   </div>
@@ -299,9 +301,9 @@
 </template>
 
 <template id="t-reembolso">
-  <div class="q">
-    <h2>Mercado Pago devolvió este cobro</h2>
-    <p>La plata volvió al pagador: no es de ningún socio ni de la asociación. Lo único que queda es descartar la fila.</p>
+  <div class="card panel">
+    <h3>Reembolsado por Mercado Pago</h3>
+    <div class="msg warning"><p>Mercado Pago reembolsó este cobro: la plata volvió al pagador y no se puede asignar a socios. Descartá la fila.</p></div>
   </div>
 </template>
 
@@ -321,6 +323,7 @@
     descartar: ["El descarte, igual que hoy, con su motivo obligatorio. El texto de ayuda ahora manda a la otra salida en vez de a un formulario \"de arriba\"."],
     parcial: ["Un cobro Parcial no pregunta: ya tiene una parte aplicada a un socio, y las actions solo aceptan socios para el resto. La pantalla dice por qué."],
     reembolso: ["Un cobro reembolsado tampoco pregunta: la única salida es descartarlo, como hoy."],
+    sub: ["Si el cobro viene de una suscripción sin vincular, la pregunta es la misma pero con un aviso arriba: lo habitual es vincularla en Suscripciones, y la fila se aplica sola."],
   };
   const decision = document.getElementById("decision");
   const evExtra = document.getElementById("ev-extra");
@@ -339,8 +342,15 @@
     decision.replaceChildren();
     evExtra.replaceChildren();
     document.getElementById("badge").textContent = state === "parcial" ? "Parcial" : "Pendiente";
-    if (state === "ask") decision.append(clone("t-ask"));
-    else if (state === "parcial") {
+    const reason = document.getElementById("reason");
+    reason.innerHTML = state === "sub"
+      ? '<p class="t">Suscripción sin vincular</p><p>Es un cobro de una suscripción que SIGeV todavía no tiene vinculada a ningún socio. Vinculala desde Suscripciones y esta fila se aplica sola.</p>'
+      : '<p class="t">Sin referencia</p><p class="new">Llegó sin referencia ni suscripción conocida: el sistema no sabe de quién es ni a qué corresponde.</p>';
+    if (state === "ask" || state === "sub") {
+      const t = clone("t-ask");
+      if (state !== "sub") t.querySelector('[data-only="sub"]').remove();
+      decision.append(t);
+    } else if (state === "parcial") {
       evExtra.innerHTML = '<p style="margin:0;font-size:13px">Asignado <span class="mono">$ 14.000,00</span> · Sin asignar <span class="mono" style="color:var(--warning)">$ 6.000,00</span></p>';
       decision.append(clone("t-parcial"));
     } else if (state === "reembolso") {
