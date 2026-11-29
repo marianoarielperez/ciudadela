@@ -803,7 +803,18 @@ a la línea de base. El detalle está en `docs/07` y los informes en
 **Estado comprobado el 29/11/2026:** producción corre el commit `7c01df6`, desplegado
 ese día con `deploy/scripts/deploy.sh` (runbook 4.1), con las 24 migraciones aplicadas.
 Todo lo que este apartado nombra está mergeado y desplegado, también lo que más abajo se
-describe por su rama de origen.
+describe por su rama de origen. La única excepción es el párrafo que sigue.
+
+**"¿De qué es este cobro?" en la bandeja está CERRADA y lista para unir, SIN unir ni
+desplegar** (29/11/2026, rama `claude/inbox-resolve-chooser`; spec
+`2026-11-29-bandeja-de-que-es-design.md`). Al apretar "Resolver" en un cobro Pendiente, la
+pantalla pregunta primero: "De uno o más socios" o "Ingreso no societario", y "Descartar
+este cobro" como enlace chico. La vista sale de una función pura (`resolveView`,
+`src/lib/admin/unmatched-resolve.ts`) y la salida viaja en `?es=`. Es un rediseño de
+presentación: actions, núcleo, `src/lib/mp` y `prisma` sin cambios. En `src/lib/treasury`
+cambió solo la lista `INCOME_CONCEPT_SUGGESTIONS`, que pasó de 4 a 7 conceptos y llega
+también a Otros ingresos. Sin migración. Falta el OK de Mariano para unir; al unir y
+desplegar, este párrafo se reescribe como los demás.
 
 La **pausa de correos por tipo está CERRADA, MERGEADA y DESPLEGADA** (29/11/2026,
 `7c01df6`; spec `2026-11-28-pausa-correos-design.md`): en Configuración → Avisos se
