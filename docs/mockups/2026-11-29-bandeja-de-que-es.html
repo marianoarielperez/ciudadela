@@ -1,0 +1,375 @@
+<title>Resolver un cobro sin conciliar</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  /* Maqueta de la spec 2026-11-29-bandeja-de-que-es. Datos inventados.
+     Cada estado se elige arriba; dentro del marco, las tarjetas y "Cambiar" también navegan,
+     como lo harán en el producto con ?es=socios|ingreso|descartar. */
+  :root {
+    --background: #ffffff; --foreground: #1a1d21; --card: #ffffff;
+    --primary: #0079BC; --primary-fg: #ffffff; --primary-tint: rgb(0 121 188 / 0.08);
+    --muted: #f3f5f7; --muted-fg: #66707a; --border: #e2e6ea;
+    --success: #15803D; --warning: #B45309; --destructive: #c62828;
+    --page: #eaeff3; --page-fg: #18222c; --page-muted: #566575; --page-line: #d2dae1;
+    --note-bg: #fff7e0; --note-fg: #5c4500;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 40 70 / 0.08);
+    --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "Cascadia Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --background: #14181c; --foreground: #f1f4f6; --card: #1c2228;
+      --primary: #2E9BDF; --primary-fg: #06202f; --primary-tint: rgb(46 155 223 / 0.14);
+      --muted: #262d34; --muted-fg: #a3aeb9; --border: #323b44;
+      --success: #4ADE80; --warning: #FBBF24; --destructive: #ff8a80;
+      --page: #0d1216; --page-fg: #e6ebf0; --page-muted: #93a2b1; --page-line: #26313b;
+      --note-bg: #332a08; --note-fg: #f5dd8a;
+      --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --background: #14181c; --foreground: #f1f4f6; --card: #1c2228;
+    --primary: #2E9BDF; --primary-fg: #06202f; --primary-tint: rgb(46 155 223 / 0.14);
+    --muted: #262d34; --muted-fg: #a3aeb9; --border: #323b44;
+    --success: #4ADE80; --warning: #FBBF24; --destructive: #ff8a80;
+    --page: #0d1216; --page-fg: #e6ebf0; --page-muted: #93a2b1; --page-line: #26313b;
+    --note-bg: #332a08; --note-fg: #f5dd8a;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--page-fg); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 16px 64px; display: flex; flex-direction: column; gap: 20px; }
+  .top h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+  .top p { margin: 6px 0 0; color: var(--page-muted); max-width: 72ch; }
+
+  /* Controles de la maqueta (no son producto) */
+  .demo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .demo button { font: inherit; font-size: 13px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--page-line); background: transparent; color: var(--page-fg); cursor: pointer; }
+  .demo button[aria-pressed="true"] { background: var(--page-fg); color: var(--page); border-color: var(--page-fg); }
+  .demo button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .demo .sep { width: 1px; align-self: stretch; background: var(--page-line); margin: 0 4px; }
+  .note { background: var(--note-bg); color: var(--note-fg); border-radius: 8px; padding: 10px 14px; font-size: 13px; max-width: 80ch; }
+  .note p { margin: 0; }
+  .note p + p { margin-top: 4px; }
+
+  .frame { background: var(--background); color: var(--foreground); border: 1px solid var(--page-line); border-radius: 12px; box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; margin-inline: auto; width: 100%; transition: max-width .2s; }
+  .frame.phone { max-width: 390px; padding: 14px; }
+
+  /* Producto */
+  .page-title { margin: 0; font-size: 22px; font-weight: 600; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; padding-top: 3px; scrollbar-width: none; }
+  .tab { flex: none; padding: 10px 14px; font-size: 14px; color: var(--muted-fg); border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; margin-bottom: -1px; }
+  .tab.active { color: var(--foreground); font-weight: 600; background: var(--card); border-color: var(--border); box-shadow: inset 0 3px 0 0 var(--primary); }
+  a, .linkbtn { color: var(--primary); }
+  .back { display: inline-flex; min-height: 44px; align-items: center; font-size: 14px; text-decoration: none; width: fit-content; }
+  .back:hover { text-decoration: underline; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  .layout { display: grid; gap: 20px; align-items: start; grid-template-columns: minmax(0, 1fr); }
+  .frame:not(.phone) .layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); }
+  .card { border: 1px solid var(--border); border-radius: 12px; background: var(--card); min-width: 0; }
+  .evidence { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .frame:not(.phone) .evidence { position: sticky; top: 16px; }
+  .evidence h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .amount { margin: 0; font-family: var(--mono); font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; }
+  dl.kv { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
+  dl.kv dt { color: var(--muted-fg); }
+  dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--primary); color: var(--primary-fg); }
+  .badge.outline { background: transparent; color: var(--foreground); border: 1px solid var(--border); font-weight: 500; }
+  .msg { border-radius: 8px; padding: 10px 12px; font-size: 13px; border: 1px solid var(--border); }
+  .msg p { margin: 0; }
+  .msg p + p { margin-top: 4px; }
+  .msg .t { font-weight: 600; }
+  .msg.warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); border-color: color-mix(in srgb, var(--warning) 30%, transparent); }
+  .msg.neutral { color: var(--foreground); background: var(--muted); }
+  .new { outline: 2px dashed color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 4px; border-radius: 6px; }
+
+  .decision { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .q { display: flex; flex-direction: column; gap: 4px; }
+  .q h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .q p { margin: 0; color: var(--muted-fg); max-width: 62ch; }
+
+  /* Las dos salidas, del mismo peso */
+  .choices { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .choice { display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); text-decoration: none; min-height: 44px; transition: border-color .12s, background .12s; }
+  .choice:hover { border-color: var(--primary); background: var(--primary-tint); }
+  .choice .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-tint); color: var(--primary); }
+  .choice .ico svg { width: 22px; height: 22px; }
+  .choice h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .choice .what { margin: 0; color: var(--muted-fg); }
+  .choice .then { margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .choice .then b { font-weight: 500; }
+  .choice .go { color: var(--primary); font-weight: 500; white-space: nowrap; }
+  .choice .hint { margin: 0; font-size: 13px; color: var(--foreground); background: var(--muted); border-radius: 8px; padding: 6px 10px; }
+  .discard-link { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; color: var(--muted-fg); min-height: 44px; }
+  .discard-link a { min-height: 44px; display: inline-flex; align-items: center; }
+
+  /* Ya elegida: una línea compacta */
+  .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--muted); font-size: 14px; }
+  .chosen .lab { color: var(--muted-fg); }
+  .chosen b { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+  .chosen b svg { width: 18px; height: 18px; color: var(--primary); }
+  .chosen a { margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; padding: 0 10px; }
+
+  .panel { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .panel h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-weight: 500; font-size: 14px; }
+  .field .hint { margin: 0; font-size: 12px; color: var(--muted-fg); max-width: 62ch; }
+  input[type=text] { font: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-height: 40px; background: var(--background); color: var(--foreground); width: 100%; max-width: 28rem; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; }
+  .quick button { font: inherit; font-size: 13px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); cursor: pointer; }
+  .quick button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); font-weight: 500; }
+  .btn { font: inherit; font-weight: 500; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); cursor: pointer; width: fit-content; }
+  .btn.primary { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
+  .btn.secondary { background: var(--muted); border-color: transparent; }
+  .btn.danger { background: var(--destructive); color: #fff; border-color: transparent; }
+  .summary { margin: 0; font-size: 14px; }
+  .summary b { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted-fg); }
+  .search { display: flex; flex-wrap: wrap; gap: 8px; }
+  .search input { width: 16rem; }
+  .sub { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted-fg); }
+  ul.members { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+  ul.members li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 6px 12px; font-size: 13px; min-height: 44px; }
+  ul.members li + li { border-top: 1px solid var(--border); }
+  ul.members .add { margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
+  .empty { border: 1px dashed var(--border); border-radius: 10px; padding: 14px; color: var(--muted-fg); font-size: 13px; text-align: center; }
+  .pillstat { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+  @media (prefers-reduced-motion: reduce) { .frame, .choice { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>Resolver un cobro sin conciliar</h1>
+    <p>Maqueta del rediseño. Datos inventados. Elegí el estado acá arriba o usá las tarjetas dentro del marco, que navegan como lo harán en SIGeV. Lo marcado con un borde celeste es nuevo.</p>
+  </header>
+
+  <div class="demo" role="group" aria-label="Estado de la maqueta">
+    <button type="button" data-state="ask" aria-pressed="true">1. Pendiente: la pregunta</button>
+    <button type="button" data-state="ingreso" aria-pressed="false">2. Ingreso no societario</button>
+    <button type="button" data-state="socios" aria-pressed="false">3. De socios</button>
+    <button type="button" data-state="descartar" aria-pressed="false">4. Descartar</button>
+    <button type="button" data-state="parcial" aria-pressed="false">5. Parcial</button>
+    <button type="button" data-state="reembolso" aria-pressed="false">6. Reembolsado</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button type="button" id="phone" aria-pressed="false">Ver como celular</button>
+  </div>
+
+  <div class="note" id="note"></div>
+
+  <div class="frame" id="frame">
+    <h1 class="page-title">Tesorería</h1>
+    <nav class="tabs" aria-label="Secciones de Tesorería">
+      <span class="tab">Deudores</span><span class="tab">Efectivo</span><span class="tab">Recibos</span>
+      <span class="tab active">Sin conciliar</span><span class="tab">Suscripciones</span>
+      <span class="tab">Otros ingresos</span><span class="tab">Valores de cuota</span><span class="tab">Exenciones</span>
+    </nav>
+    <a class="back" href="#">← Sin conciliar</a>
+
+    <div class="layout">
+      <!-- La evidencia: igual que hoy, en una columna angosta -->
+      <section class="card evidence" aria-labelledby="ev-t">
+        <h2 id="ev-t">Cobro de Mercado Pago</h2>
+        <p class="amount" id="amount">$ 20.000,00</p>
+        <dl class="kv">
+          <dt>Cobrado</dt><dd>07/10/2026</dd>
+          <dt>Pagador</dt><dd>vecina.prueba@ejemplo.com</dd>
+          <dt>Referencia</dt><dd>—</dd>
+          <dt>Descripción</dt><dd>Varios</dd>
+          <dt>Id de pago</dt><dd class="mono">130000000001</dd>
+          <dt>Estado</dt><dd><span class="badge" id="badge">Pendiente</span></dd>
+        </dl>
+        <div class="msg warning" id="reason">
+          <p class="t">Sin referencia</p>
+          <p class="new">Llegó sin referencia ni suscripción conocida: el sistema no sabe de quién es ni a qué corresponde.</p>
+        </div>
+        <div id="ev-extra"></div>
+      </section>
+
+      <section class="decision" id="decision" aria-live="polite"></section>
+    </div>
+  </div>
+</div>
+
+<template id="t-ask">
+  <div class="q new">
+    <h2>¿De qué es este cobro?</h2>
+    <p>Elegí una opción para seguir. Hasta que confirmes, no se registra nada.</p>
+  </div>
+  <div class="choices new">
+    <a class="choice" href="#" data-go="socios">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+      <h3>De uno o más socios</h3>
+      <p class="what">Cuotas sociales, un aporte voluntario o extraordinario. Se puede repartir entre hasta 5 socios.</p>
+      <p class="hint">1 socio tiene cargado el email del pagador.</p>
+      <p class="then"><b>Emite un recibo por socio</b><span class="go">Elegir</span></p>
+    </a>
+    <a class="choice" href="#" data-go="ingreso">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg></span>
+      <h3>Ingreso no societario</h3>
+      <p class="what">Alquiler del salón, un evento, una rifa, una donación: plata de la vecinal que no es de ningún socio.</p>
+      <p class="then"><b>Va a Otros ingresos, sin recibo</b><span class="go">Elegir</span></p>
+    </a>
+  </div>
+  <p class="discard-link new">¿No es plata de la vecinal, como un cobro de prueba o un error de Mercado Pago? <a href="#" data-go="descartar">Descartar este cobro</a></p>
+</template>
+
+<template id="t-chosen">
+  <div class="chosen new">
+    <span class="lab">Este cobro es:</span>
+    <b data-slot="label"></b>
+    <a href="#" data-go="ask">Cambiar</a>
+  </div>
+</template>
+
+<template id="t-ingreso">
+  <div class="card panel">
+    <h3>Registrar como ingreso no societario</h3>
+    <div class="field">
+      <span id="quick-l" style="font-weight:500">Concepto</span>
+      <div class="quick new" role="group" aria-labelledby="quick-l">
+        <button type="button" aria-pressed="false">Alquiler del salón</button>
+        <button type="button" aria-pressed="false">Evento</button>
+        <button type="button" aria-pressed="false">Rifa</button>
+        <button type="button" aria-pressed="false">Donación</button>
+      </div>
+      <label class="sr" for="concept" hidden>Concepto</label>
+      <input type="text" id="concept" placeholder="O escribilo: Alquiler del salón — 12/10, cumpleaños" aria-label="Concepto">
+      <p class="hint">Un toque completa el campo; podés agregarle el detalle o escribir otra cosa.</p>
+    </div>
+    <div class="field">
+      <label for="note">Nota (opcional)</label>
+      <input type="text" id="note">
+    </div>
+    <p class="summary">Se registra un ingreso de <b>$ 20.000,00</b>, fechado el 07/10/2026, que es el día en que Mercado Pago lo cobró. <span class="muted">No emite recibo: la serie numerada es de las cuotas sociales.</span></p>
+    <button type="button" class="btn primary">Registrar el ingreso</button>
+  </div>
+</template>
+
+<template id="t-socios">
+  <div class="card panel">
+    <h3>Reparto entre socios</h3>
+    <div class="field">
+      <p class="sub">Recomendados</p>
+      <p class="hint">Tienen cargado el email del pagador (vecina.prueba@ejemplo.com).</p>
+      <ul class="members">
+        <li><span class="mono">N° 192</span><b>Prueba, Ana</b><span class="muted">20.000.001 · Activo</span><span class="pillstat">Vigente</span><a class="add" href="#">+ Agregar</a></li>
+      </ul>
+    </div>
+    <form class="search" onsubmit="return false">
+      <input type="text" placeholder="Número, apellido o DNI" aria-label="Número, apellido o DNI">
+      <button class="btn secondary" type="submit">Buscar socio</button>
+    </form>
+    <div class="empty">Agregá al menos un socio. Si el cobro es de varios, agregalos a todos y repartí el importe entre ellos.</div>
+  </div>
+</template>
+
+<template id="t-descartar">
+  <div class="card panel">
+    <h3>Descartar este cobro</h3>
+    <div class="field">
+      <label for="reason-in">Motivo</label>
+      <input type="text" id="reason-in" placeholder="Por qué esta plata no se le imputa a nadie">
+      <p class="hint">Queda escrito en la fila. Descartar es para lo que <strong>no</strong> es plata de la vecinal: un cobro de prueba, un error de Mercado Pago. Si la plata entró y es de la asociación, volvé y elegí "Ingreso no societario".</p>
+    </div>
+    <button type="button" class="btn danger">Descartar</button>
+  </div>
+</template>
+
+<template id="t-parcial">
+  <div class="q">
+    <h2>Asignar el resto a socios</h2>
+    <p class="new">Una parte de este cobro ya se aplicó a un socio, así que el resto también es de socios. Para registrarlo como ingreso no societario, primero anulá ese recibo.</p>
+  </div>
+  <div class="card panel">
+    <div class="msg warning"><p>Quedan <b class="mono">$ 6.000,00</b> sin asignar de este cobro. Elegí a quién se le asigna esa parte.</p></div>
+    <form class="search" onsubmit="return false">
+      <input type="text" placeholder="Número, apellido o DNI" aria-label="Número, apellido o DNI">
+      <button class="btn secondary" type="submit">Buscar socio</button>
+    </form>
+    <div class="empty">Agregá al menos un socio. Si el resto es de varios, agregalos a todos y repartí el importe entre ellos.</div>
+  </div>
+</template>
+
+<template id="t-reembolso">
+  <div class="q">
+    <h2>Mercado Pago devolvió este cobro</h2>
+    <p>La plata volvió al pagador: no es de ningún socio ni de la asociación. Lo único que queda es descartar la fila.</p>
+  </div>
+</template>
+
+<script>
+  const ICONS = {
+    socios: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    ingreso: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>',
+    descartar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>',
+  };
+  const LABELS = { socios: "De uno o más socios", ingreso: "Ingreso no societario", descartar: "No es plata de la vecinal" };
+  const NOTES = {
+    ask: ["Al apretar Resolver en un cobro Pendiente, la pantalla pregunta primero. Ninguna opción viene elegida.",
+          "La pista del email no elige nada: un socio también puede alquilar el salón. Descartar queda como un link chico, para que no se descarte sin querer una plata que sí entró."],
+    ingreso: ["Elegida la salida, las tarjetas se achican a una línea con \"Cambiar\". Los botones rápidos completan el concepto y el campo sigue siendo texto libre: se guarda igual que hoy.",
+              "Al registrar, la pantalla te lleva a Otros ingresos con el ingreso a la vista, como ahora."],
+    socios: ["El reparto es el mismo de hoy (recomendados, buscador, partes y confirmación en dos pasos), ahora debajo de la línea \"Este cobro es: De uno o más socios\"."],
+    descartar: ["El descarte, igual que hoy, con su motivo obligatorio. El texto de ayuda ahora manda a la otra salida en vez de a un formulario \"de arriba\"."],
+    parcial: ["Un cobro Parcial no pregunta: ya tiene una parte aplicada a un socio, y las actions solo aceptan socios para el resto. La pantalla dice por qué."],
+    reembolso: ["Un cobro reembolsado tampoco pregunta: la única salida es descartarlo, como hoy."],
+  };
+  const decision = document.getElementById("decision");
+  const evExtra = document.getElementById("ev-extra");
+  const frame = document.getElementById("frame");
+  const clone = (id) => document.getElementById(id).content.cloneNode(true);
+
+  function chosen(kind) {
+    const c = clone("t-chosen");
+    c.querySelector('[data-slot="label"]').innerHTML = ICONS[kind] + LABELS[kind];
+    return c;
+  }
+
+  function render(state) {
+    document.querySelectorAll(".demo [data-state]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.state === state)));
+    document.getElementById("note").innerHTML = NOTES[state].map((t) => `<p>${t}</p>`).join("");
+    decision.replaceChildren();
+    evExtra.replaceChildren();
+    document.getElementById("badge").textContent = state === "parcial" ? "Parcial" : "Pendiente";
+    if (state === "ask") decision.append(clone("t-ask"));
+    else if (state === "parcial") {
+      evExtra.innerHTML = '<p style="margin:0;font-size:13px">Asignado <span class="mono">$ 14.000,00</span> · Sin asignar <span class="mono" style="color:var(--warning)">$ 6.000,00</span></p>';
+      decision.append(clone("t-parcial"));
+    } else if (state === "reembolso") {
+      decision.append(clone("t-reembolso"), clone("t-descartar"));
+    } else {
+      decision.append(chosen(state), clone("t-" + state));
+    }
+    wireQuick();
+  }
+
+  function wireQuick() {
+    const input = decision.querySelector("#concept");
+    decision.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", () => {
+      decision.querySelectorAll(".quick button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      input.value = b.textContent;
+      input.focus();
+    }));
+  }
+
+  document.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-go]");
+    if (go) { e.preventDefault(); render(go.dataset.go); return; }
+    const st = e.target.closest(".demo [data-state]");
+    if (st) render(st.dataset.state);
+    if (e.target.closest("a[href='#']")) e.preventDefault();
+  });
+  document.getElementById("phone").addEventListener("click", (e) => {
+    const on = frame.classList.toggle("phone");
+    e.currentTarget.setAttribute("aria-pressed", String(on));
+  });
+  render("ask");
+</script>
