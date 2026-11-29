@@ -53,6 +53,20 @@ describe("OtherIncomeForm", () => {
     expect(html).not.toContain("<datalist");
   });
 
+  it("la etiqueta Concepto va ARRIBA de los atajos y apunta al input", () => {
+    const html = income();
+    const label = html.indexOf(">Concepto</label>");
+    const group = html.indexOf('aria-label="Conceptos frecuentes"');
+    const input = html.indexOf('name="concept"');
+    expect(label).toBeGreaterThan(-1);
+    expect(label).toBeLessThan(group);
+    expect(group).toBeLessThan(input);
+    expect(html).toContain('for="income-concept"');
+    expect(html).toContain('id="income-concept"');
+    // La etiqueta no se repite para el lector de pantalla.
+    expect(html.match(/>Concepto<\/label>/g)).toHaveLength(1);
+  });
+
   it("con un ingreso anulado: sólo el aviso y el enlace, sin formulario", () => {
     const html = income(41);
     expect(html).toContain(VOIDED_INCOME_NOTICE);

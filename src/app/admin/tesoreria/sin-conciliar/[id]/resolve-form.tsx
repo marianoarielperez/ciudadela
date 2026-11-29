@@ -19,6 +19,8 @@ import { useActionState } from "react";
 import { FormMessage } from "@/components/admin/form-message";
 import { TextField, useSyncedForm } from "@/components/admin/synced-fields";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { INLINE_LINK } from "@/lib/admin/link-styles";
 import { VOIDED_INCOME_NOTICE, resolveHref } from "@/lib/admin/unmatched-resolve";
 import { formatARS } from "@/lib/format";
@@ -110,7 +112,10 @@ function IncomeFormPanel({ rowId, amount, paidAt }: { rowId: number; amount: num
       <h3 className="text-base font-semibold">Registrar como ingreso no societario</h3>
       <form ref={formRef} action={formAction} className="space-y-4">
         <input type="hidden" name="rowId" value={rowId} />
-        <div className="space-y-3">
+        <div className="space-y-2">
+          {/* La etiqueta va ARRIBA de los atajos y apunta al input (que está justo
+              debajo de ellos): el grupo conserva su propio nombre accesible. */}
+          <Label htmlFor={field("concept").id}>Concepto</Label>
           {/* Atajos de ortografía, no categorías: un toque completa el campo, que
               sigue siendo texto libre. Salen de la MISMA constante que el
               formulario de Otros ingresos. */}
@@ -124,7 +129,9 @@ function IncomeFormPanel({ rowId, amount, paidAt }: { rowId: number; amount: num
                   aria-pressed={pressed}
                   className={cn(
                     "min-h-11 rounded-full border px-4 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-                    pressed ? "border-primary bg-primary/10 text-primary" : "hover:border-primary",
+                    // Pulsado con el par RELLENO: `text-primary` sobre `bg-primary/10`
+                    // a 14px mide ~4,1:1 y no llega a AA (el proyecto ya rechazó ese par).
+                    pressed ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary",
                   )}
                   onClick={() => {
                     setValue("concept", s);
@@ -136,14 +143,14 @@ function IncomeFormPanel({ rowId, amount, paidAt }: { rowId: number; amount: num
               );
             })}
           </div>
-          <TextField
-            label="Concepto"
-            field={field("concept")}
+          <Input
+            {...field("concept")}
             maxLength={200}
+            autoComplete="off"
             className="max-w-md"
             placeholder="Alquiler del salón, rifa, evento…"
-            hint={INCOME_CONCEPT_HINT}
           />
+          <p className="text-xs text-muted-foreground">{INCOME_CONCEPT_HINT}</p>
         </div>
         <TextField label="Nota (opcional)" field={field("note")} maxLength={200} className="max-w-md" />
         <p className="text-sm">
