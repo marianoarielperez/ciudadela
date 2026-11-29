@@ -63,7 +63,7 @@ La pantalla empuja hacia la salida menos frecuente.
 4. **Concepto del ingreso:** botones rápidos que completan un campo que sigue siendo
    texto libre. La lista pasa de cuatro a siete (Mariano, al aprobar la spec):
    "Alquiler del salón", "Alquiler de stand", "Taller, evento o actividad", "Rifa o bono
-   contribución", "Buffet o cantina", "Donación", "Subsidio o aporte", en ese orden.
+   contribución", "Buffet o cantina", "Donación", "Subsidio", en ese orden (sin la palabra "aporte": "Aporte voluntario" es un concepto de socio, con recibo).
    Reemplaza a `INCOME_CONCEPT_SUGGESTIONS` y llega también al desplegable de Otros
    ingresos.
 5. **Suscripción sin vincular:** la misma pregunta, con un aviso arriba que manda a
