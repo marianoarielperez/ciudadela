@@ -70,4 +70,13 @@ describe("ResolveChosenLine", () => {
     expect(html).toContain('href="/admin/tesoreria/sin-conciliar/7"');
     expect(html).toContain("Cambiar");
   });
+
+  it("titula la columna con un h2 que no incluye el enlace Cambiar", () => {
+    const html = renderToStaticMarkup(createElement(ResolveChosenLine, { rowId: 7, path: "ingreso" }));
+    const h2 = html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/);
+    expect(h2).not.toBeNull();
+    expect(h2![1]).toContain("Este cobro es:");
+    expect(h2![1]).toContain("Ingreso no societario");
+    expect(h2![1]).not.toContain("Cambiar");
+  });
 });

@@ -689,8 +689,8 @@ escribe. Sale **un recibo por socio**, cada uno con su número.
 
 **Parcial.** Si una fila queda repartida a medias pasa a **Parcial** y sigue en la bandeja con el
 saldo. Ahí no hay pregunta: abre directo en **Asignar el resto a socios**, porque lo que ya se
-aplicó a un socio ya dijo de qué es el cobro. Para registrarlo como ingreso no societario,
-primero hay que anular ese recibo. Cuando la suma aplicada alcanza el total, queda **Aplicado**.
+aplicó a un socio (o a varios) ya dijo de qué es el cobro. Para registrarlo como ingreso no
+societario, primero hay que anular ese recibo (o esos recibos). Cuando la suma aplicada alcanza el total, queda **Aplicado**.
 
 **Registrar como ingreso no societario.** Con **Ingreso no societario** elegido, el panel pide
 el concepto y una nota opcional.
@@ -721,7 +721,7 @@ anulado.
 ni de un socio, así que no se ofrece repartirla ni registrarla como ingreso. La única salida es
 **Descartar este cobro**.
 
-**Descartar este cobro.** Desde el enlace de abajo de la pregunta se abre el panel **Descartar
+**Descartar este cobro.** Desde el enlace de abajo de la pregunta (en un cobro reembolsado, que no pregunta nada, es la única salida que ofrece la pantalla) se abre el panel **Descartar
 este cobro**, que pide el motivo. Es para lo que no corresponde imputar; queda escrito en la
 fila. Si la plata entró y es de la asociación, el panel manda a registrarla como ingreso no
 societario. Si otra persona ya resolvió la fila, aparece "Esta fila ya fue resuelta."

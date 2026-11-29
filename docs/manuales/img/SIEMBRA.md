@@ -62,7 +62,7 @@ El **679 se creó ANTES de convocar** el re-empadronamiento: la cohorte se conge
   dos capturas del M1 (`21-tesoreria-resolver` y `21b-tesoreria-ingreso`) las usan así:
   - **Fila 91**: se le puso como email del pagador el del socio de prueba **678** (el único
     dato de la fila que apunta a una ficha), para que la tarjeta "De uno o más socios" muestre
-    la pista "1 socio tiene cargado el email del pagador." (`UPDATE unmatched_payments SET
+    la pista "1 socio tiene cargado el email del pagador." (`UPDATE mp_unmatched_payments SET
     payer_email = <email del 678> WHERE id = 91`). Es la captura de la pregunta.
   - **Fila 92**: se dejó sin pagador. La captura abre `?es=ingreso` y hace clic en el botón
     rápido "Alquiler del salón".

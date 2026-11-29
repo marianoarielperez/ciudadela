@@ -142,11 +142,15 @@ export function ResolveChosenLine({ rowId, path }: { rowId: number; path: Resolv
   const Icon = PATH_ICONS[path];
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted py-2 pr-2 pl-3.5 text-sm">
-      <span className="text-muted-foreground">Este cobro es:</span>
-      <strong className="inline-flex items-center gap-1.5 font-semibold">
-        <Icon className="size-[18px] text-primary" aria-hidden="true" />
-        {RESOLVE_PATH_LABELS[path]}
-      </strong>
+      {/* h2: la columna de decisión no tiene otro, y los h3 de los paneles
+          colgarían del h2 de la evidencia. El "Cambiar" queda afuera. */}
+      <h2 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-normal">
+        <span className="text-muted-foreground">Este cobro es:</span>
+        <strong className="inline-flex items-center gap-1.5 font-semibold">
+          <Icon className="size-[18px] text-primary" aria-hidden="true" />
+          {RESOLVE_PATH_LABELS[path]}
+        </strong>
+      </h2>
       <Link
         className={cn(INLINE_LINK, "ml-auto inline-flex min-h-11 items-center px-2.5")}
         href={resolveHref(rowId)}

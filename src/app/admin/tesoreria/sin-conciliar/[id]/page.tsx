@@ -198,6 +198,7 @@ export default async function UnmatchedDetailPage(props: {
   const reason = row.reason as UnmatchedReason;
   const dismissed = row.status === "dismissed";
   const group = await loadGroup(prisma, { mpPaymentId: row.mpPaymentId, amount: Number(row.amount) });
+  const appliedParts = group.all.filter((p) => p.status === "applied").length;
   // Qué va a la derecha. Reembolsado: la fila está `open` porque el reparto se
   // deshizo, pero la plata volvió al pagador. No se reparte ni se registra como
   // ingreso —lo mismo que rechazan las dos actions, decidido con la MISMA
@@ -381,7 +382,7 @@ export default async function UnmatchedDetailPage(props: {
           ancha. `items-start` hace falta para el `sticky`: sin él la tarjeta se
           estira al alto de la fila y no tiene por dónde desplazarse. */}
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">
-        <Card className="lg:sticky lg:top-4">
+        <Card className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
           <CardHeader><CardTitle as="h2">Cobro de Mercado Pago</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
             <p className="font-mono text-3xl tabular-nums">{formatARS(Number(row.amount))}</p>
@@ -430,10 +431,10 @@ export default async function UnmatchedDetailPage(props: {
             {group.all.length > 0 && (
               <div className="space-y-2">
                 <p>
-                  Asignado <span className="font-mono tabular-nums">{formatARS(group.totals.assigned)}</span>
+                  Asignado <span className="font-mono tabular-nums whitespace-nowrap">{formatARS(group.totals.assigned)}</span>
                   {" · "}
                   Sin asignar{" "}
-                  <span className={`font-mono tabular-nums ${group.totals.unassigned === 0 ? "text-success" : "text-warning"}`}>
+                  <span className={`font-mono tabular-nums whitespace-nowrap ${group.totals.unassigned === 0 ? "text-success" : "text-warning"}`}>
                     {formatARS(group.totals.unassigned)}
                   </span>
                 </p>
@@ -555,7 +556,9 @@ export default async function UnmatchedDetailPage(props: {
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold">Asignar el resto a socios</h2>
                 <p className="text-sm text-muted-foreground">
-                  Una parte de este cobro ya se aplicó a un socio, así que el resto también es de socios. Para registrarlo como ingreso no societario, primero anulá ese recibo.
+                  {appliedParts === 1
+                    ? "Una parte de este cobro ya se aplicó a un socio, así que el resto también es de socios. Para registrarlo como ingreso no societario, primero anulá ese recibo."
+                    : "Varias partes de este cobro ya se aplicaron a socios, así que el resto también es de socios. Para registrarlo como ingreso no societario, primero anulá esos recibos."}
                 </p>
               </div>
               {splitCard}
