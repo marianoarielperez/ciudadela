@@ -200,7 +200,26 @@ export const CAPTURES: Capture[] = [
   { manual: "m1", file: "15-socio-link-de-pago", role: "admin", url: "/admin/socios/678/link", fullPage: true },
   { manual: "m1", file: "16-socios-libros", role: "admin", url: "/admin/socios/libros", fullPage: true },
   { manual: "m1", file: "17-tesoreria-deudores", role: "admin", url: "/admin/tesoreria/deudores?q=Prueba", fullPage: true },
-  { manual: "m1", file: "18-tesoreria-efectivo", role: "admin", url: "/admin/tesoreria/efectivo?socio=678", fullPage: true },
+  // Efectivo, en sus tres pantallas (spec 2026-11-30-efectivo-que-vas-a-cobrar):
+  // la pregunta (la pestaña pelada), la ficha corta de un socio de prueba (el
+  // `?socio=` que traen la ficha, la cuenta corriente y el link de pago) y el
+  // ingreso no societario con el botón rápido "Alquiler del salón" marcado y un
+  // monto inventado.
+  { manual: "m1", file: "18-tesoreria-efectivo", role: "admin", url: "/admin/tesoreria/efectivo", fullPage: true },
+  { manual: "m1", file: "18b-tesoreria-efectivo-socio", role: "admin", url: "/admin/tesoreria/efectivo?socio=678", fullPage: true },
+  {
+    manual: "m1",
+    file: "18c-tesoreria-efectivo-ingreso",
+    role: "admin",
+    url: "/admin/tesoreria/efectivo?es=ingreso",
+    fullPage: true,
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Alquiler del salón" }).click();
+      // Sólo dígitos: el campo descarta lo demás. El monto es inventado.
+      await page.getByLabel("Monto ($)").fill("45000");
+      await page.waitForTimeout(300);
+    },
+  },
   { manual: "m1", file: "19-tesoreria-recibos", role: "admin", url: "/admin/tesoreria/recibos?q=Prueba", fullPage: true },
   { manual: "m1", file: "20-tesoreria-sin-conciliar", role: "admin", url: "/admin/tesoreria/sin-conciliar", fullPage: true },
   // Fila 91: abierta, "Sin referencia", con el email de un socio de prueba como
@@ -220,7 +239,26 @@ export const CAPTURES: Capture[] = [
     },
   },
   { manual: "m1", file: "22-tesoreria-suscripciones", role: "admin", url: "/admin/tesoreria/suscripciones", fullPage: true },
-  { manual: "m1", file: "23-tesoreria-otros-ingresos", role: "admin", url: "/admin/tesoreria/otros-ingresos", fullPage: false }, // viewport: la columna "Registró" con el nombre del operador queda fuera,
+  // Página entera: con los siete botones rápidos el formulario ya no entra en el
+  // viewport. La columna "Registró" trae, en UNA fila, el nombre real de un
+  // operador (antes se evitaba sacando la foto del viewport, que ya no alcanza):
+  // el `prepare` lo reemplaza por el del usuario de prueba, sólo en el DOM y
+  // antes de la foto; nada se guarda.
+  {
+    manual: "m1",
+    file: "23-tesoreria-otros-ingresos",
+    role: "admin",
+    url: "/admin/tesoreria/otros-ingresos",
+    fullPage: true,
+    prepare: async (page) => {
+      await page.evaluate(() => {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (n.nodeValue?.includes("Mariano Perez")) n.nodeValue = n.nodeValue.replaceAll("Mariano Perez", "Admin de Prueba");
+        }
+      });
+    },
+  },
   { manual: "m1", file: "24-tesoreria-exenciones", role: "admin", url: "/admin/tesoreria/exenciones", fullPage: true },
   { manual: "m1", file: "25-actas", role: "admin", url: "/admin/actas", fullPage: true },
   { manual: "m1", file: "26-noticias", role: "admin", url: "/admin/noticias", fullPage: true },

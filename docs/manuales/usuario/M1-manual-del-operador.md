@@ -3,8 +3,8 @@ title: Manual del operador
 subtitle: El panel de administración para la Comisión Directiva
 series: Manual de usuario
 docx: SIGeV-M1-Manual-del-operador
-version: 1.3
-date: 29/11/2026
+version: 1.4
+date: 30/11/2026
 ---
 
 # Para quién es y qué da por sabido
@@ -590,10 +590,34 @@ pantalla se queda mostrándote el detalle en vez de redirigir.
 
 ## Efectivo
 
-![Cobro en efectivo](../img/m1/18-tesoreria-efectivo.png)
+![Efectivo: la pantalla pregunta qué vas a cobrar antes de mostrar ningún formulario](../img/m1/18-tesoreria-efectivo.png)
 
-Es el mostrador. Se busca al socio por número, apellido o DNI, y la ficha de la izquierda
-confirma a quién le estás cobrando.
+Es el mostrador: donde se registra la plata que alguien trae a la sede. La pestaña abre con
+**¿Qué vas a cobrar?** y dos tarjetas del mismo peso. Ninguna viene elegida y hasta que confirmes
+un formulario no se registra nada. La plata del mostrador no siempre es de un socio (un alquiler
+del salón, una rifa), así que la pantalla no da por hecho que lo sea.
+
+- **De un socio**: cuotas sociales, un aporte voluntario o un aporte extraordinario. Emite
+  recibo.
+- **Ingreso no societario**: plata de la asociación que no es de ningún socio. Va a Otros
+  ingresos y no emite recibo.
+
+Al elegir una tarjeta, las dos se achican a una línea, **Estás cobrando: …**, con el enlace
+**Cambiar**, y aparece solo lo de esa salida. **Cambiar** vuelve a la pregunta.
+
+**Los enlaces que ya saben que es un socio se saltean la pregunta.** El botón **Registrar
+efectivo** de la cuenta corriente de un socio, **Cobrar en efectivo** en la pantalla de su link de
+pago y los enlaces a Efectivo de Exenciones y del reingreso abren directo la ficha corta de ese
+socio con su formulario de cobro. **Registrar efectivo** en una lista de Recibos vacía y
+**cobrale en Efectivo** en Otros ingresos abren directo el buscador de socios. Solo entrar por la
+pestaña muestra la pregunta.
+
+**De un socio.** Con la tarjeta elegida aparece el buscador: escribí el número, el apellido o el
+DNI y apretá **Buscar socio**. Si buscás con el campo vacío te quedás en el buscador. Elegí al
+socio de la lista y se abre su ficha corta con el formulario de cobro; **Elegir otro socio**
+vuelve al buscador, no a la pregunta.
+
+![Cobro en efectivo a un socio: la ficha de la izquierda confirma a quién le estás cobrando](../img/m1/18b-tesoreria-efectivo-socio.png)
 
 1. Elegí el **Concepto**: Cuotas sociales, Aporte voluntario o Aporte extraordinario.
 2. Si es cuotas, poné la **Cantidad de cuotas**; la ayuda te dice cuántas debe. Si es un aporte,
@@ -617,6 +641,23 @@ o imprimilo.
 
 Los otros carteles posibles son "Recibo emitido y enviado por email." y "Recibo emitido. El
 socio no tiene email: imprimilo."
+
+**Ingreso no societario.** Con esa tarjeta elegida aparece **Registrar un ingreso no societario**,
+que es el mismo formulario de Otros ingresos, no una copia: da igual desde cuál de las dos
+pantallas lo cargues.
+
+![Registrar un ingreso no societario desde Efectivo, con el concepto rápido "Alquiler del salón" marcado](../img/m1/18c-tesoreria-efectivo-ingreso.png)
+
+Pide el **Monto**, la **Fecha del ingreso** (el día en que entró la plata, no el día en que la
+cargás), el **Concepto** y una **Nota** opcional. Arriba del campo Concepto hay siete botones
+rápidos: Alquiler del salón, Alquiler de stand, Taller, evento o actividad, Rifa o bono
+contribución, Buffet o cantina, Donación y Subsidio. Un toque escribe ese texto en el campo; el
+campo sigue siendo de texto libre, así que podés corregirlo o escribir otro concepto.
+
+Al apretar **Registrar el ingreso**, la pantalla te lleva a Otros ingresos con el aviso "Ingreso
+registrado en el ejercicio 2026.": el ingreso queda en el ejercicio de la fecha que cargaste. No
+emite recibo ni toca la cuenta de ningún socio. Si lo rechaza (por ejemplo, con una fecha
+futura) te dice el motivo y conserva lo que habías escrito.
 
 ## Recibos
 
@@ -756,10 +797,14 @@ elige el ejercicio arriba y se ve el total del año, el reparto entre efectivo y
 una barra por mes.
 
 El formulario pide monto, fecha del ingreso —el día en que entró la plata, no el día en que la
-cargás—, concepto en texto libre y nota opcional.
+cargás—, concepto y nota opcional. Arriba del concepto están los mismos siete botones rápidos
+que en Efectivo y en Sin conciliar: un toque escribe el texto y el campo sigue siendo libre. Es
+el mismo formulario que se abre en **Efectivo → Ingreso no societario**, así que el ingreso se
+puede cargar desde cualquiera de las dos pestañas y termina siempre acá.
 
 **No emite recibo y no toca la cuenta de ningún socio**: la serie numerada de recibos es de las
-cuotas sociales. Si un socio paga su cuota o hace un aporte, cobralo en Efectivo.
+cuotas sociales. Si un socio paga su cuota o hace un aporte, cobralo en Efectivo, con la tarjeta
+**De un socio**.
 
 Cada fila se puede **Editar** o **Anular**. Un ingreso anulado se ve tachado, con quién lo anuló
 y por qué, y no suma al total; y ya no se puede corregir: "Ese ingreso está anulado: un asiento
