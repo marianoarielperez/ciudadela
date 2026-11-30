@@ -1,0 +1,372 @@
+<title>Efectivo: qué vas a cobrar</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  /* Maqueta de la spec 2026-11-30-efectivo-que-vas-a-cobrar. Datos inventados.
+     Cada estado se elige arriba; dentro del marco, las tarjetas y "Cambiar" también navegan,
+     como lo harán en el producto con ?es=socio|ingreso. */
+  :root {
+    --background: #ffffff; --foreground: #1a1d21; --card: #ffffff;
+    --primary: #0079BC; --primary-fg: #ffffff; --primary-tint: rgb(0 121 188 / 0.08);
+    --muted: #f3f5f7; --muted-fg: #66707a; --border: #e2e6ea;
+    --success: #15803D; --warning: #B45309; --destructive: #c62828;
+    --page: #eaeff3; --page-fg: #18222c; --page-muted: #566575; --page-line: #d2dae1;
+    --note-bg: #fff7e0; --note-fg: #5c4500;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 40 70 / 0.08);
+    --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "Cascadia Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --background: #14181c; --foreground: #f1f4f6; --card: #1c2228;
+      --primary: #2E9BDF; --primary-fg: #06202f; --primary-tint: rgb(46 155 223 / 0.14);
+      --muted: #262d34; --muted-fg: #a3aeb9; --border: #323b44;
+      --success: #4ADE80; --warning: #FBBF24; --destructive: #ff8a80;
+      --page: #0d1216; --page-fg: #e6ebf0; --page-muted: #93a2b1; --page-line: #26313b;
+      --note-bg: #332a08; --note-fg: #f5dd8a;
+      --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --background: #14181c; --foreground: #f1f4f6; --card: #1c2228;
+    --primary: #2E9BDF; --primary-fg: #06202f; --primary-tint: rgb(46 155 223 / 0.14);
+    --muted: #262d34; --muted-fg: #a3aeb9; --border: #323b44;
+    --success: #4ADE80; --warning: #FBBF24; --destructive: #ff8a80;
+    --page: #0d1216; --page-fg: #e6ebf0; --page-muted: #93a2b1; --page-line: #26313b;
+    --note-bg: #332a08; --note-fg: #f5dd8a;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--page-fg); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 16px 64px; display: flex; flex-direction: column; gap: 20px; }
+  .top h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+  .top p { margin: 6px 0 0; color: var(--page-muted); max-width: 72ch; }
+
+  /* Controles de la maqueta (no son producto) */
+  .demo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .demo button { font: inherit; font-size: 13px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--page-line); background: transparent; color: var(--page-fg); cursor: pointer; }
+  .demo button[aria-pressed="true"] { background: var(--page-fg); color: var(--page); border-color: var(--page-fg); }
+  .demo button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .demo .sep { width: 1px; align-self: stretch; background: var(--page-line); margin: 0 4px; }
+  .note { background: var(--note-bg); color: var(--note-fg); border-radius: 8px; padding: 10px 14px; font-size: 13px; max-width: 80ch; }
+  .note p { margin: 0; }
+  .note p + p { margin-top: 4px; }
+
+  .frame { background: var(--background); color: var(--foreground); border: 1px solid var(--page-line); border-radius: 12px; box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; margin-inline: auto; width: 100%; transition: max-width .2s; }
+  .frame.phone { max-width: 390px; padding: 14px; }
+
+  /* Producto */
+  .page-title { margin: 0; font-size: 22px; font-weight: 600; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; padding-top: 3px; scrollbar-width: none; }
+  .tab { flex: none; padding: 10px 14px; font-size: 14px; color: var(--muted-fg); border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; margin-bottom: -1px; }
+  .tab.active { color: var(--foreground); font-weight: 600; background: var(--card); border-color: var(--border); box-shadow: inset 0 3px 0 0 var(--primary); }
+  a, .linkbtn { color: var(--primary); }
+  .back { display: inline-flex; min-height: 44px; align-items: center; font-size: 14px; text-decoration: none; width: fit-content; }
+  .back:hover { text-decoration: underline; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  .layout { display: grid; gap: 20px; align-items: start; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 960px) { .frame:not(.phone) .layout { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); } }
+  .card { border: 1px solid var(--border); border-radius: 12px; background: var(--card); min-width: 0; }
+  .evidence { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  @media (min-width: 960px) { .frame:not(.phone) .evidence { position: sticky; top: 16px; } }
+  .evidence h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .amount { margin: 0; font-family: var(--mono); font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; }
+  dl.kv { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
+  dl.kv dt { color: var(--muted-fg); }
+  dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--primary); color: var(--primary-fg); }
+  .badge.outline { background: transparent; color: var(--foreground); border: 1px solid var(--border); font-weight: 500; }
+  .msg { border-radius: 8px; padding: 10px 12px; font-size: 13px; border: 1px solid var(--border); }
+  .msg p { margin: 0; }
+  .msg p + p { margin-top: 4px; }
+  .msg .t { font-weight: 600; }
+  .msg.warning { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); border-color: color-mix(in srgb, var(--warning) 30%, transparent); }
+  .msg.neutral { color: var(--foreground); background: var(--muted); }
+  .new { outline: 2px dashed color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 4px; border-radius: 6px; }
+
+  .decision { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .q { display: flex; flex-direction: column; gap: 4px; }
+  .q h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .q p { margin: 0; color: var(--muted-fg); max-width: 62ch; }
+
+  /* Las dos salidas, del mismo peso */
+  .choices { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+  .choice { display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); text-decoration: none; min-height: 44px; transition: border-color .12s, background .12s; }
+  .choice:hover { border-color: var(--primary); background: var(--primary-tint); }
+  .choice .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-tint); color: var(--primary); }
+  .choice .ico svg { width: 22px; height: 22px; }
+  .choice h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .choice .what { margin: 0; color: var(--muted-fg); }
+  .choice .then { margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .choice .then b { font-weight: 500; }
+  .choice .go { color: var(--primary); font-weight: 500; white-space: nowrap; }
+  .choice .hint { margin: 0; font-size: 13px; color: var(--foreground); background: var(--muted); border-radius: 8px; padding: 6px 10px; }
+  .discard-link { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 13px; color: var(--muted-fg); min-height: 44px; }
+  .discard-link a { min-height: 44px; display: inline-flex; align-items: center; }
+
+  /* Ya elegida: una línea compacta */
+  .chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--muted); font-size: 14px; }
+  .chosen .lab { color: var(--muted-fg); }
+  .chosen b { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+  .chosen b svg { width: 18px; height: 18px; color: var(--primary); }
+  .chosen a { margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; padding: 0 10px; }
+
+  .panel { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .panel h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-weight: 500; font-size: 14px; }
+  .field .hint { margin: 0; font-size: 12px; color: var(--muted-fg); max-width: 62ch; }
+  input[type=text] { font: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-height: 40px; background: var(--background); color: var(--foreground); width: 100%; max-width: 28rem; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; }
+  .quick button { font: inherit; font-size: 13px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); cursor: pointer; }
+  .quick button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); font-weight: 500; }
+  .btn { font: inherit; font-weight: 500; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); cursor: pointer; width: fit-content; }
+  .btn.primary { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
+  .btn.secondary { background: var(--muted); border-color: transparent; }
+  .btn.danger { background: var(--destructive); color: #fff; border-color: transparent; }
+  .summary { margin: 0; font-size: 14px; }
+  .summary b { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted-fg); }
+  .search { display: flex; flex-wrap: wrap; gap: 8px; }
+  .search input { width: 16rem; }
+  .sub { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted-fg); }
+  ul.members { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+  ul.members li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 6px 12px; font-size: 13px; min-height: 44px; }
+  ul.members li + li { border-top: 1px solid var(--border); }
+  ul.members .add { margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
+  .empty { border: 1px dashed var(--border); border-radius: 10px; padding: 14px; color: var(--muted-fg); font-size: 13px; text-align: center; }
+  .pillstat { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+  @media (prefers-reduced-motion: reduce) { .frame, .choice { transition: none; } }
+  /* Propio de esta maqueta */
+  .quick button[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  input[type=date] { font: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-height: 40px; background: var(--background); color: var(--foreground); width: 100%; }
+  .row2 { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 640px) { .frame:not(.phone) .row2 { grid-template-columns: 11rem 12rem; } }
+  .choices.two { grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 640px) { .frame:not(.phone) .choices.two { grid-template-columns: 1fr 1fr; } }
+  .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .grid2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 768px) { .frame:not(.phone) .grid2 { grid-template-columns: 1fr 1fr; } }
+  .card h3.ct { margin: 0; font-size: 16px; font-weight: 600; }
+  select { font: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-height: 40px; background: var(--background); color: var(--foreground); max-width: 16rem; }
+  .ok { color: var(--success); background: color-mix(in srgb, var(--success) 8%, transparent); border-color: color-mix(in srgb, var(--success) 30%, transparent); }
+  .gone { text-decoration: line-through; opacity: .7; }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>Efectivo: ¿qué vas a cobrar?</h1>
+    <p>Maqueta del paso previo en la pestaña Efectivo. Datos inventados. Elegí el estado acá arriba o usá las tarjetas y "Cambiar" dentro del marco, que navegan como lo harán en SIGeV. Lo marcado con un borde celeste es nuevo.</p>
+  </header>
+
+  <div class="demo" role="group" aria-label="Estado de la maqueta">
+    <button type="button" data-state="ask" aria-pressed="true">1. La pregunta</button>
+    <button type="button" data-state="socio" aria-pressed="false">2. De un socio: buscador</button>
+    <button type="button" data-state="member" aria-pressed="false">3. Ficha del socio (igual que hoy)</button>
+    <button type="button" data-state="ingreso" aria-pressed="false">4. Ingreso no societario</button>
+    <button type="button" data-state="otros" aria-pressed="false">5. Pestaña Otros ingresos</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button type="button" id="phone" aria-pressed="false">Ver como celular</button>
+  </div>
+
+  <div class="note" id="note"></div>
+
+  <div class="frame" id="frame">
+    <h1 class="page-title">Tesorería</h1>
+    <nav class="tabs" aria-label="Secciones de Tesorería">
+      <span class="tab">Deudores</span><span class="tab" data-tab="efectivo">Efectivo</span><span class="tab">Recibos</span>
+      <span class="tab">Sin conciliar</span><span class="tab">Suscripciones</span>
+      <span class="tab" data-tab="otros">Otros ingresos</span><span class="tab">Valores de cuota</span><span class="tab">Exenciones</span>
+    </nav>
+    <section class="stack" id="screen" aria-live="polite"></section>
+  </div>
+</div>
+
+<template id="t-ask">
+  <div class="q new">
+    <h2>¿Qué vas a cobrar?</h2>
+    <p>Elegí una opción para seguir. Hasta que confirmes, no se registra nada.</p>
+  </div>
+  <div class="choices two new">
+    <a class="choice" href="#" data-go="socio">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+      <h3>De un socio</h3>
+      <p class="what">Cuotas sociales, un aporte voluntario o extraordinario.</p>
+      <p class="then"><b>Emite recibo</b><span class="go">Elegir</span></p>
+    </a>
+    <a class="choice" href="#" data-go="ingreso">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg></span>
+      <h3>Ingreso no societario</h3>
+      <p class="what">Alquiler del salón, un evento, una rifa, una donación: plata de la asociación que no es de ningún socio.</p>
+      <p class="then"><b>Va a Otros ingresos, sin recibo</b><span class="go">Elegir</span></p>
+    </a>
+  </div>
+</template>
+
+<template id="t-chosen">
+  <div class="chosen new">
+    <span class="lab">Estás cobrando:</span>
+    <b data-slot="label"></b>
+    <a href="#" data-go="ask">Cambiar</a>
+  </div>
+</template>
+
+<template id="t-socio">
+  <form class="search" onsubmit="return false">
+    <input type="text" placeholder="Número, apellido o DNI" aria-label="Número, apellido o DNI" value="prueba">
+    <button class="btn secondary" type="submit">Buscar socio</button>
+  </form>
+  <ul class="members">
+    <li><a href="#" data-go="member" style="display:contents;color:inherit;text-decoration:none"><span class="mono">N° 192</span><b>Prueba, Ana</b><span class="muted">20.000.001 · Activo</span><span class="pillstat">Vigente</span></a></li>
+    <li><a href="#" data-go="member" style="display:contents;color:inherit;text-decoration:none"><span class="mono">N° 214</span><b>Prueba, Bruno</b><span class="muted">20.000.002 · Adherente</span><span class="pillstat">Vigente</span></a></li>
+  </ul>
+  <p class="muted gone" style="margin:0;font-size:13px">¿Cobraste algo que no es de un socio —el alquiler del salón, una rifa, un evento—? Registralo en Otros ingresos.</p>
+</template>
+
+<template id="t-member">
+  <div class="grid2">
+    <div class="card panel">
+      <h3 class="ct">Prueba, Ana</h3>
+      <p style="margin:0;font-size:13px">N° 192 · Activo · Vigente</p>
+      <p style="margin:0;font-size:13px">Cuotas pendientes: <span class="mono">3</span> · deuda <span class="mono">$ 15.000,00</span> a valor vigente</p>
+      <p style="margin:0;font-size:13px">Valor de la cuota: <span class="mono">$ 5.000,00</span></p>
+      <p style="margin:0;font-size:13px;display:flex;gap:12px"><a href="#">Ver cuenta corriente</a><a href="#" data-go="socio" class="new">Elegir otro socio</a></p>
+    </div>
+    <div class="card panel">
+      <h3 class="ct">Registrar pago en efectivo</h3>
+      <div class="field"><label>Concepto</label><select><option>Cuotas sociales</option></select></div>
+      <div class="field"><label>Cantidad de cuotas</label><input type="text" value="1" style="max-width:8rem"><p class="hint">Debe 3 cuotas.</p></div>
+      <p class="summary">Total a cobrar: <b>$ 5.000,00</b></p>
+      <button type="button" class="btn primary">Registrar y emitir recibo</button>
+    </div>
+  </div>
+</template>
+
+<template id="t-income-form">
+  <div class="row2">
+    <div class="field"><label for="amt">Monto ($)</label><input type="text" id="amt" inputmode="numeric" placeholder="45000"></div>
+    <div class="field"><label for="dt">Fecha del ingreso</label><input type="date" id="dt" value="2026-11-30"><p class="hint">El día en que entró la plata, no el día en que se carga.</p></div>
+  </div>
+  <div class="field">
+    <label for="concept">Concepto</label>
+    <div class="quick new" role="group" aria-label="Conceptos frecuentes">
+      <button type="button" aria-pressed="false">Alquiler del salón</button>
+      <button type="button" aria-pressed="false">Alquiler de stand</button>
+      <button type="button" aria-pressed="false">Taller, evento o actividad</button>
+      <button type="button" aria-pressed="false">Rifa o bono contribución</button>
+      <button type="button" aria-pressed="false">Buffet o cantina</button>
+      <button type="button" aria-pressed="false">Donación</button>
+      <button type="button" aria-pressed="false">Subsidio</button>
+    </div>
+    <input type="text" id="concept" placeholder="Alquiler del salón">
+    <p class="hint">Texto libre: escribí a qué corresponde. Las sugerencias son sólo eso.</p>
+  </div>
+  <div class="field"><label for="note-in">Nota (opcional)</label><input type="text" id="note-in"></div>
+  <p class="summary"><span data-slot="total"></span><span class="muted">No emite recibo ni toca la cuenta de ningún socio: la serie numerada es de las cuotas sociales.</span></p>
+  <button type="button" class="btn primary">Registrar el ingreso</button>
+</template>
+
+<template id="t-ingreso">
+  <div class="card panel">
+    <h3 class="ct">Registrar un ingreso no societario</h3>
+    <div class="stack" data-slot="form"></div>
+    <p class="muted new" style="margin:0;font-size:13px">Al registrarlo vas a Otros ingresos, donde queda en el ejercicio de la fecha que cargaste.</p>
+  </div>
+</template>
+
+<template id="t-otros">
+  <div class="card panel">
+    <h3 class="ct">Ejercicio 2026</h3>
+    <p class="amount">$ 180.000,00</p>
+    <p class="muted" style="margin:0;font-size:13px">6 ingresos del 1 de enero al 31 de diciembre.</p>
+  </div>
+  <div class="card panel">
+    <h3 class="ct">Registrar un ingreso</h3>
+    <div class="stack" data-slot="form"></div>
+    <p style="margin:0;font-size:13px" class="muted">Esto es para la plata que <strong>no</strong> es de un socio. Si un socio paga su cuota o hace un aporte, <a href="#" class="new" data-go="socio">cobrale en Efectivo</a> para que salga con recibo. El ingreso queda en el ejercicio de la fecha que cargues.</p>
+  </div>
+</template>
+
+<script>
+  const ICONS = {
+    socio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+    ingreso: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>',
+  };
+  const LABELS = { socio: "De un socio", ingreso: "Ingreso no societario" };
+  const NOTES = {
+    ask: ["Al abrir la pestaña Efectivo, la pantalla pregunta primero. Ninguna opción viene elegida. Son las mismas tarjetas que la bandeja Sin conciliar (un solo componente para las dos).",
+          "En el celular van una debajo de la otra. La pestaña es lo único que abre la pregunta: los enlaces que ya saben que es un socio entran directo."],
+    socio: ["Elegido \"De un socio\", la tarjeta se achica a una línea con \"Cambiar\" y aparece el buscador de hoy. Buscar con el campo vacío se queda acá, no vuelve a la pregunta.",
+            "La línea tachada del pie se va: la pregunta y \"Cambiar\" la reemplazan. \"Registrar efectivo\" de Recibos y \"cobrale en Efectivo\" de Otros ingresos llegan directo a esta vista."],
+    member: ["La ficha corta y el formulario de cobro no cambian. Los enlaces con un socio (la ficha, la cuenta corriente, Exenciones, el link de pago) siguen entrando acá directo.",
+             "Lo único nuevo: \"Elegir otro socio\" vuelve al buscador, no a la pregunta."],
+    ingreso: ["El ingreso no societario se carga ahí mismo, con los siete botones rápidos de concepto. Un toque completa el campo, que sigue siendo texto libre.",
+              "Al registrar, la pantalla te lleva a Otros ingresos con el aviso verde \"Ingreso registrado en el ejercicio 2026.\" y la fila a la vista: es la misma action de hoy, sin cambios."],
+    otros: ["La pestaña Otros ingresos usa el mismo formulario: los botones rápidos reemplazan al desplegable de sugerencias.",
+            "Con los botones, los cuatro campos ya no entran en una fila: monto y fecha arriba, el concepto con sus botones, y la nota."],
+  };
+  const screen = document.getElementById("screen");
+  const frame = document.getElementById("frame");
+  const clone = (id) => document.getElementById(id).content.cloneNode(true);
+  const fmt = (n) => "$ " + n.toLocaleString("es-AR", { minimumFractionDigits: 2 });
+
+  function chosen(kind) {
+    const c = clone("t-chosen");
+    c.querySelector('[data-slot="label"]').innerHTML = ICONS[kind] + LABELS[kind];
+    return c;
+  }
+  function withForm(tpl) {
+    const t = clone(tpl);
+    t.querySelector('[data-slot="form"]').append(clone("t-income-form"));
+    return t;
+  }
+
+  function render(state) {
+    document.querySelectorAll(".demo [data-state]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.state === state)));
+    document.getElementById("note").innerHTML = NOTES[state].map((t) => `<p>${t}</p>`).join("");
+    document.querySelectorAll(".tab[data-tab]").forEach((t) => t.classList.toggle("active", (state === "otros") === (t.dataset.tab === "otros")));
+    screen.replaceChildren();
+    if (state === "ask") screen.append(clone("t-ask"));
+    else if (state === "socio") screen.append(chosen("socio"), clone("t-socio"));
+    else if (state === "member") screen.append(clone("t-member"));
+    else if (state === "ingreso") screen.append(chosen("ingreso"), withForm("t-ingreso"));
+    else screen.append(withForm("t-otros"));
+    wireForm();
+  }
+
+  function wireForm() {
+    const input = screen.querySelector("#concept");
+    const amt = screen.querySelector("#amt");
+    const total = screen.querySelector('[data-slot="total"]');
+    if (!input) return;
+    const sync = () => {
+      screen.querySelectorAll(".quick button").forEach((x) => x.setAttribute("aria-pressed", String(x.textContent === input.value)));
+    };
+    screen.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", () => { input.value = b.textContent; sync(); input.focus(); }));
+    input.addEventListener("input", sync);
+    amt.addEventListener("input", () => {
+      amt.value = amt.value.replace(/\D/g, "");
+      const n = Number(amt.value);
+      total.innerHTML = n > 0 ? `Se registra un ingreso de <b>${fmt(n)}</b>. ` : "";
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-go]");
+    if (go) { e.preventDefault(); render(go.dataset.go); return; }
+    const st = e.target.closest(".demo [data-state]");
+    if (st) render(st.dataset.state);
+    if (e.target.closest("a[href='#']")) e.preventDefault();
+  });
+  document.getElementById("phone").addEventListener("click", (e) => {
+    const on = frame.classList.toggle("phone");
+    e.currentTarget.setAttribute("aria-pressed", String(on));
+  });
+  render("ask");
+</script>
