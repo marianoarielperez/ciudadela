@@ -18,6 +18,7 @@
 // El encabezado NO se escribe acá: lo pone el layout de Tesorería. La guarda
 // tampoco se hereda de él (Next renderiza layout y página en paralelo).
 import Link from "next/link";
+import { isoCivilDay } from "@/lib/admin/iso-civil-day";
 import { INLINE_LINK } from "@/lib/admin/link-styles";
 import { EmptyState } from "@/components/admin/empty-state";
 import { FormMessage } from "@/components/admin/form-message";
@@ -39,18 +40,12 @@ import {
 } from "@/lib/treasury/income-nav";
 import { INCOME_METHOD_LABELS } from "@/lib/treasury/labels";
 import { INCOME_PAGE_SIZE, otherIncome, type IncomeFilters } from "@/lib/treasury/other-income";
-import { civilDayOf, monthName, periodMonth, periodOf } from "@/lib/treasury/periods";
+import { monthName, periodMonth, periodOf } from "@/lib/treasury/periods";
 import { ExerciseStrip } from "./exercise-strip";
 import { EditIncomeForm, MethodFilterForm, RegisterIncomeForm, VoidIncomeForm } from "./income-forms";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Otros ingresos — SIGeV" };
-
-/** "AAAA-MM-DD" del día civil argentino: `civilDayOf` devuelve el mediodía UTC
- *  de ese día, así que el ISO recortado no puede correrse de fecha. */
-function isoCivilDay(at: Date = new Date()): string {
-  return civilDayOf(at).toISOString().slice(0, 10);
-}
 
 export default async function OtrosIngresosPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
