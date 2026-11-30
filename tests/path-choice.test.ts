@@ -75,8 +75,16 @@ describe("PathChoiceCardDisabled", () => {
   it("dice el título, el motivo y el pie, atenuada por la superficie", () => {
     expect(html).toMatch(/<h3[^>]*>Ingreso no societario<\/h3>/);
     expect(html).toContain("No se puede elegir por ahora.");
-    expect(html).toContain("Motivo al pie");
-    expect(html).toContain("border-dashed");
+    // La superficie: borde punteado y fondo apagado en la tarjeta misma.
+    expect(html).toMatch(/^<div class="[^"]*\bborder-dashed\b[^"]*\bbg-muted\/40(?=[\s"])/);
+  });
+
+  it("el ícono va a medias en su caja, nunca el texto", () => {
+    expect(html).toMatch(/<span class="[^"]*\btext-primary\/50(?=[\s"])[^"]*" aria-hidden="true"><svg/);
+  });
+
+  it("el pie va dentro del párrafo con el filete de arriba", () => {
+    expect(html).toMatch(/<p class="[^"]*\bborder-t\b[^"]*">Motivo al pie<\/p>/);
   });
 });
 

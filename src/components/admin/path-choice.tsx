@@ -5,8 +5,7 @@
 // vive el marcado y cada pantalla pone sólo sus textos, sus íconos y sus enlaces.
 // Server components: elegir una tarjeta NAVEGA; no hay estado de cliente.
 //
-// Ojo: el marcado de la bandeja quedó byte-idéntico al mudarse acá (comparado en
-// la tarea, no supuesto). Cambiar una clase cambia las dos pantallas.
+// Ojo: cambiar una clase cambia las dos pantallas.
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 
