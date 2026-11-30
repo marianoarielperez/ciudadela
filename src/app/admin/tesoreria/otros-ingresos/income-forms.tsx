@@ -76,7 +76,10 @@ export function RegisterIncomeForm({ today, autoFocus }: {
         field={field("concept")}
         onPick={(s) => setValue("concept", s)}
         inputClassName="max-w-md"
-        placeholder="Alquiler del salón"
+        // El ejemplo NO puede ser el texto de un atajo: "Alquiler del salón"
+        // solo, en gris, hacía parecer lleno un campo vacío. Es el mismo de la
+        // bandeja.
+        placeholder="Alquiler del salón, rifa, evento…"
       />
       <TextField label="Nota (opcional)" field={field("note")} maxLength={200} className="max-w-md" />
       {/* Lo último que se lee antes de registrar, como en el mostrador: cuánto

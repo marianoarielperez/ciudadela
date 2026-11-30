@@ -2,6 +2,7 @@
 // 2026-11-30-efectivo-que-vas-a-cobrar, §6.3 y §6.4): lo usan el panel de ingreso
 // de la bandeja y `RegisterIncomeForm` (Otros ingresos, y desde la tarea 4 también
 // Efectivo). Se prueba el marcado renderizado con un `field` fijo.
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -23,7 +24,7 @@ const render = (value: string) =>
       field: { id: "prueba-concept", name: "concept", value, onChange: () => {} },
       onPick: () => {},
       inputClassName: "max-w-md",
-      placeholder: "Alquiler del salón",
+      placeholder: "Alquiler del salón, rifa, evento…",
     }),
   );
 
@@ -100,7 +101,7 @@ describe("IncomeConceptField", () => {
 
   it("el input lleva el valor, el ancho y el placeholder que recibe, y abajo el hint", () => {
     const html = render("Donación extra");
-    expect(html).toMatch(/<input[^>]*class="[^"]*max-w-md"[^>]*placeholder="Alquiler del salón"[^>]*value="Donación extra"/);
+    expect(html).toMatch(/<input[^>]*class="[^"]*max-w-md"[^>]*placeholder="Alquiler del salón, rifa, evento…"[^>]*value="Donación extra"/);
     expect(html).toContain(INCOME_CONCEPT_HINT);
     expect(html.indexOf('name="concept"')).toBeLessThan(html.indexOf(INCOME_CONCEPT_HINT));
   });
@@ -123,5 +124,22 @@ describe("RegisterIncomeForm (Otros ingresos)", () => {
     expect(at("receivedAt")).toBeLessThan(html.indexOf('aria-label="Conceptos frecuentes"'));
     expect(at("concept")).toBeLessThan(at("note"));
     expect(html).toContain("El día en que entró la plata, no el día en que se carga.");
+  });
+
+  it("el ejemplo del concepto no es el texto de un atajo", () => {
+    // "Alquiler del salón" solo, en gris, hacía parecer lleno un campo vacío.
+    expect(html).toMatch(/<input[^>]*placeholder="Alquiler del salón, rifa, evento…"[^>]*name="concept"/);
+  });
+});
+
+describe("los dos formularios cablean el atajo al CONCEPTO (fuente)", () => {
+  // El marcado no lo ve: un `onPick` que escribiera otro campo renderiza igual y
+  // sólo se nota al tocar un botón. Se lee la fuente de cada llamador.
+  it.each([
+    "src/app/admin/tesoreria/otros-ingresos/income-forms.tsx",
+    "src/app/admin/tesoreria/sin-conciliar/[id]/resolve-form.tsx",
+  ])("%s", (path) => {
+    const src = readFileSync(path, "utf8");
+    expect(src).toContain('onPick={(s) => setValue("concept", s)}');
   });
 });
