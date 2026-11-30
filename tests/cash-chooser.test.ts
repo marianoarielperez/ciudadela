@@ -72,7 +72,17 @@ describe("la página de Efectivo arma las cuatro vistas", () => {
   });
 
   it("buscar no vuelve a la pregunta: el formulario GET lleva es=socio", () => {
-    expect(src).toContain('<input type="hidden" name="es" value="socio"');
+    // Adentro del formulario, no en cualquier lado de la página: un oculto suelto
+    // no viaja con el GET.
+    const start = src.indexOf('method="get"');
+    expect(start).toBeGreaterThan(-1);
+    const end = src.indexOf("</form>", start);
+    expect(end).toBeGreaterThan(start);
+    const form = src.slice(start, end);
+    expect(form).toMatch(/<input\b[^>]*\btype="hidden"[^>]*>/);
+    const hidden = form.match(/<input\b[^>]*\btype="hidden"[^>]*>/)![0];
+    expect(hidden).toContain('name="es"');
+    expect(hidden).toContain('value="socio"');
   });
 
   it("Elegir otro socio vuelve al buscador, no a la pregunta", () => {
@@ -87,8 +97,11 @@ describe("la página de Efectivo arma las cuatro vistas", () => {
 
   it("el ingreso no societario usa el formulario de Otros ingresos con la fecha de hoy", () => {
     expect(src).toContain('from "../otros-ingresos/income-forms"');
-    expect(src).toContain("Registrar un ingreso no societario");
-    expect(src).toContain("<RegisterIncomeForm today={isoCivilDay()} autoFocus />");
+    expect(src).toMatch(/<CardTitle as="h3">Registrar un ingreso no societario<\/CardTitle>/);
+    const tag = src.match(/<RegisterIncomeForm\b[^>]*\/>/);
+    expect(tag).not.toBeNull();
+    expect(tag![0]).toMatch(/\btoday=\{isoCivilDay\(\)\}/);
+    expect(tag![0]).toMatch(/\sautoFocus(?=[\s/])/);
     expect(src).toContain(
       "Al registrarlo vas a Otros ingresos, donde queda en el ejercicio de la fecha que cargaste.",
     );

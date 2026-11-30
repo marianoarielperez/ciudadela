@@ -60,7 +60,8 @@ export default async function EfectivoPage(props: {
       <div className="space-y-4">
         <CashChosenLine path="ingreso" />
         <Card>
-          <CardHeader><CardTitle>Registrar un ingreso no societario</CardTitle></CardHeader>
+          {/* h3: cuelga del h2 de la línea "Estás cobrando", que titula la vista. */}
+          <CardHeader><CardTitle as="h3">Registrar un ingreso no societario</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {/* El mismo formulario de Otros ingresos, no una copia: la action
                 registra y redirige allá, que es donde el operador ve el
@@ -76,10 +77,11 @@ export default async function EfectivoPage(props: {
   }
 
   // Cada vista lee sólo lo suyo: la ficha no busca en el padrón y el buscador
-  // no lee ninguna ficha. `member` sale sólo con un `?socio=` válido.
-  const member = view === "member"
+  // no lee ninguna ficha. `member` sale sólo con un `?socio=` válido; el
+  // `memberId !== null` lo repite para que el tipo lo sepa sin un `!`.
+  const member = view === "member" && memberId !== null
     ? await prisma.member.findUnique({
-        where: { id: memberId! },
+        where: { id: memberId },
         include: { memberships: { include: { book: true } } },
       })
     : null;
