@@ -68,7 +68,7 @@ export default async function RecibosPage(props: {
           description={hasFilters ? "Ningún recibo coincide con el filtro." : "Todavía no se emitió ningún recibo."}
           action={hasFilters
             ? <Button asChild variant="outline"><Link href={BASE}>Limpiar filtros</Link></Button>
-            : <Button asChild><Link href="/admin/tesoreria/efectivo">Registrar efectivo</Link></Button>}
+            : <Button asChild><Link href="/admin/tesoreria/efectivo?es=socio">Registrar efectivo</Link></Button>}
         />
       ) : (
         <>

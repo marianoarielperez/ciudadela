@@ -1,17 +1,29 @@
-// La pantalla del mostrador: buscar al socio, leer lo que debe y cobrarle.
-// Dos estados en una sola URL — sin `?socio=` es el buscador (GET plano, como
-// el padrón: la búsqueda queda en la URL y se puede compartir o recargar); con
-// `?socio=` es la ficha corta más el formulario de cobro.
+// La pantalla del mostrador (spec 2026-11-30-efectivo-que-vas-a-cobrar, §6.5).
+// Cuatro vistas en una sola URL, y las decide la función pura `cashDeskView`:
+//
+// - `ask` (la URL pelada, que es la pestaña): "¿Qué vas a cobrar?", dos tarjetas.
+// - `socio` (`?es=socio`, o una búsqueda compartida sin `es`): el buscador. GET
+//   plano, como el padrón: la búsqueda queda en la URL y se puede compartir o
+//   recargar.
+// - `member` (`?socio=`): la ficha corta más el formulario de cobro. Manda sobre
+//   todo lo demás, porque es lo que traen la ficha, la cuenta corriente,
+//   Exenciones y el link de pago, y ninguno pasa por la pregunta.
+// - `ingreso` (`?es=ingreso`): el formulario de Otros ingresos, sin recibo.
+//
+// `member` e `ingreso` no se muestran nunca juntas, y no es sólo diseño: el
+// formulario de cobro y el de ingresos usan `useSyncedForm` sin `idPrefix` y
+// renderizan los mismos ids (`concept`, `amount`, `note`).
 //
 // El encabezado NO se escribe acá: lo pone el layout de Tesorería.
 import Link from "next/link";
-import { INLINE_LINK } from "@/lib/admin/link-styles";
 import { EmptyState } from "@/components/admin/empty-state";
 import { FormMessage } from "@/components/admin/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { cashDeskView, cashHref } from "@/lib/admin/cash-desk";
+import { isoCivilDay } from "@/lib/admin/iso-civil-day";
 import { memberStatusBadgeVariant } from "@/lib/admin/status-badges";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { formatARS } from "@/lib/format";
@@ -22,6 +34,8 @@ import { activeExemption, adminExemptionNotice } from "@/lib/treasury/exemptions
 import { feeValueReader } from "@/lib/treasury/fee-values";
 import { searchMembers } from "@/lib/treasury/member-search";
 import { cashConceptsFor } from "@/lib/treasury/rules";
+import { RegisterIncomeForm } from "../otros-ingresos/income-forms";
+import { CashChooser, CashChosenLine } from "./cash-chooser";
 import { CashForm } from "./cash-form";
 
 export const dynamic = "force-dynamic";
@@ -34,18 +48,43 @@ export default async function EfectivoPage(props: {
   if (!actor.ok) return <FormMessage kind="error" box>{actor.error}</FormMessage>;
   const sp = await props.searchParams;
   const q = (Array.isArray(sp.q) ? sp.q[0] : sp.q)?.trim() ?? "";
+  const es = Array.isArray(sp.es) ? sp.es[0] : sp.es;
   const socio = Number(Array.isArray(sp.socio) ? sp.socio[0] : sp.socio);
   const memberId = Number.isInteger(socio) && socio > 0 ? socio : null;
+  const view = cashDeskView({ es, socio: memberId, q });
 
-  const [hits, member] = await Promise.all([
-    memberId === null ? searchMembers(prisma, q) : Promise.resolve([]),
-    memberId === null ? null : prisma.member.findUnique({
-      where: { id: memberId },
-      include: { memberships: { include: { book: true } } },
-    }),
-  ]);
+  if (view === "ask") return <CashChooser />;
 
-  if (memberId !== null && member) {
+  if (view === "ingreso") {
+    return (
+      <div className="space-y-4">
+        <CashChosenLine path="ingreso" />
+        <Card>
+          <CardHeader><CardTitle>Registrar un ingreso no societario</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            {/* El mismo formulario de Otros ingresos, no una copia: la action
+                registra y redirige allá, que es donde el operador ve el
+                ingreso asentado. Sin aviso arriba, así que el foco va al monto. */}
+            <RegisterIncomeForm today={isoCivilDay()} autoFocus />
+            <p className="text-sm text-muted-foreground">
+              Al registrarlo vas a Otros ingresos, donde queda en el ejercicio de la fecha que cargaste.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // Cada vista lee sólo lo suyo: la ficha no busca en el padrón y el buscador
+  // no lee ninguna ficha. `member` sale sólo con un `?socio=` válido.
+  const member = view === "member"
+    ? await prisma.member.findUnique({
+        where: { id: memberId! },
+        include: { memberships: { include: { book: true } } },
+      })
+    : null;
+
+  if (member) {
     // Solo se leen cuando hace falta: en modo búsqueda nadie mira estos datos y
     // esperarlos alargaba cada tecleo del buscador para nada.
     const [feeValue, exemption] = await Promise.all([
@@ -84,7 +123,7 @@ export default async function EfectivoPage(props: {
             )}
             <p className="flex gap-3">
               <Link className="text-primary hover:underline" href={`/admin/socios/${member.id}?tab=cuenta`}>Ver cuenta corriente</Link>
-              <Link className="text-primary hover:underline" href="/admin/tesoreria/efectivo">Elegir otro socio</Link>
+              <Link className="text-primary hover:underline" href={cashHref({ es: "socio" })}>Elegir otro socio</Link>
             </p>
           </CardContent>
         </Card>
@@ -149,12 +188,18 @@ export default async function EfectivoPage(props: {
 
   // `?socio=` apuntaba a un id que ya no existe (o nunca existió): sin este
   // aviso, el operador vuelve al buscador vacío sin saber por qué perdió la
-  // ficha que acababa de abrir.
-  const notFound = memberId !== null && !member;
+  // ficha que acababa de abrir. Cae en el buscador y no en la pregunta: ya
+  // había elegido cobrarle a un socio.
+  const notFound = view === "member";
+  const hits = view === "socio" ? await searchMembers(prisma, q) : [];
 
   return (
     <div className="space-y-4">
+      <CashChosenLine path="socio" />
+      {/* El `es` oculto hace que buscar —también con el campo vacío— se quede
+          en el buscador: sin él, la URL quedaría pelada y volvería la pregunta. */}
       <form className="flex flex-wrap items-end gap-2" method="get">
+        <input type="hidden" name="es" value="socio" />
         <Input name="q" placeholder="Número, apellido o DNI" defaultValue={q} className="w-64" autoFocus />
         <Button type="submit" variant="secondary">Buscar socio</Button>
       </form>
@@ -187,19 +232,6 @@ export default async function EfectivoPage(props: {
           ))}
         </ul>
       )}
-      {/* Un alquiler del salón no se busca en el padrón: sin esta línea, el
-          operador que cobró algo que no es una cuota se queda sin salida en la
-          pantalla que sí cobra. Discreta a propósito — el trabajo de acá es
-          cobrarle al socio. */}
-      <p className="text-sm text-muted-foreground">
-        ¿Cobraste algo que no es de un socio —el alquiler del salón, una rifa, un evento—?{" "}
-        <Link
-          className={INLINE_LINK}
-          href="/admin/tesoreria/otros-ingresos"
-        >
-          Registralo en Otros ingresos
-        </Link>.
-      </p>
     </div>
   );
 }

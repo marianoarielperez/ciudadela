@@ -240,7 +240,7 @@ export default async function OtrosIngresosPage(props: {
             o hace un aporte,{" "}
             <Link
               className={INLINE_LINK}
-              href="/admin/tesoreria/efectivo"
+              href="/admin/tesoreria/efectivo?es=socio"
             >
               cobrale en Efectivo
             </Link>{" "}
