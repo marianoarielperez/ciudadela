@@ -17,14 +17,12 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { FormMessage } from "@/components/admin/form-message";
+import { IncomeConceptField } from "@/components/admin/income-concept-field";
 import { TextField, useSyncedForm } from "@/components/admin/synced-fields";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { INLINE_LINK } from "@/lib/admin/link-styles";
 import { VOIDED_INCOME_NOTICE, resolveHref } from "@/lib/admin/unmatched-resolve";
 import { formatARS } from "@/lib/format";
-import { INCOME_CONCEPT_HINT, INCOME_CONCEPT_SUGGESTIONS } from "@/lib/treasury/labels";
 import { cn } from "@/lib/utils";
 import { dismissUnmatchedAction, registerAsOtherIncomeAction } from "./actions";
 
@@ -106,52 +104,20 @@ export function OtherIncomeForm({ rowId, amount, paidAt, voidedIncomeId }: {
 
 function IncomeFormPanel({ rowId, amount, paidAt }: { rowId: number; amount: number; paidAt: string }) {
   const [state, formAction, pending] = useActionState(registerAsOtherIncomeAction, {});
-  const { values, setValue, formRef, field } = useSyncedForm({ concept: "", note: "" }, { idPrefix: "income" });
+  const { setValue, formRef, field } = useSyncedForm({ concept: "", note: "" }, { idPrefix: "income" });
   return (
     <section className={PANEL}>
       <h3 className="text-base font-semibold">Registrar como ingreso no societario</h3>
       <form ref={formRef} action={formAction} className="space-y-4">
         <input type="hidden" name="rowId" value={rowId} />
-        <div className="space-y-2">
-          {/* La etiqueta va ARRIBA de los atajos y apunta al input (que está justo
-              debajo de ellos): el grupo conserva su propio nombre accesible. */}
-          <Label htmlFor={field("concept").id}>Concepto</Label>
-          {/* Atajos de ortografía, no categorías: un toque completa el campo, que
-              sigue siendo texto libre. Salen de la MISMA constante que el
-              formulario de Otros ingresos. */}
-          <div role="group" aria-label="Conceptos frecuentes" className="flex flex-wrap gap-2">
-            {INCOME_CONCEPT_SUGGESTIONS.map((s) => {
-              const pressed = values.concept === s;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={pressed}
-                  className={cn(
-                    "min-h-11 rounded-full border px-4 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-                    // Pulsado con el par RELLENO: `text-primary` sobre `bg-primary/10`
-                    // a 14px mide ~4,1:1 y no llega a AA (el proyecto ya rechazó ese par).
-                    pressed ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary",
-                  )}
-                  onClick={() => {
-                    setValue("concept", s);
-                    document.getElementById(field("concept").id)?.focus();
-                  }}
-                >
-                  {s}
-                </button>
-              );
-            })}
-          </div>
-          <Input
-            {...field("concept")}
-            maxLength={200}
-            autoComplete="off"
-            className="max-w-md"
-            placeholder="Alquiler del salón, rifa, evento…"
-          />
-          <p className="text-xs text-muted-foreground">{INCOME_CONCEPT_HINT}</p>
-        </div>
+        {/* El mismo campo, con los mismos atajos, que el formulario de Otros
+            ingresos (y el de Efectivo): ver `income-concept-field.tsx`. */}
+        <IncomeConceptField
+          field={field("concept")}
+          onPick={(s) => setValue("concept", s)}
+          inputClassName="max-w-md"
+          placeholder="Alquiler del salón, rifa, evento…"
+        />
         <TextField label="Nota (opcional)" field={field("note")} maxLength={200} className="max-w-md" />
         <p className="text-sm">
           Se registra un ingreso de{" "}

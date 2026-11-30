@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { FormMessage } from "@/components/admin/form-message";
+import { IncomeConceptField } from "@/components/admin/income-concept-field";
 import { SelectField, TextField, useSyncedForm } from "@/components/admin/synced-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,7 @@ export function RegisterIncomeForm({ today, autoFocus }: {
   autoFocus?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(registerOtherIncomeAction, {});
-  const { values, formRef, field } = useSyncedForm({
+  const { values, setValue, formRef, field } = useSyncedForm({
     amount: "",
     receivedAt: today,
     concept: "",
@@ -44,10 +45,13 @@ export function RegisterIncomeForm({ today, autoFocus }: {
 
   return (
     <form ref={formRef} action={formAction} className="space-y-4">
-      {/* Los cuatro campos en una fila y no en una columna: la carga es un
-          renglón de mostrador, y apilada empujaba el resumen del ejercicio
-          fuera de la pantalla, que es justo lo que el operador vino a mirar. */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Monto y fecha juntos y con ancho fijo; el concepto, en su propio
+          renglón. Los siete botones rápidos necesitan el ancho: en la fila de
+          cuatro columnas de antes quedarían apilados en una columna angosta.
+          Monto y fecha son datos cortos y no necesitan más; en el celular se
+          apilan. Es el formulario de Otros ingresos y, desde el spec
+          2026-11-30 (§6.4), también el de Efectivo. */}
+      <div className="grid gap-4 sm:grid-cols-[11rem_12rem]">
         <TextField
           label="Monto ($)"
           // Sólo dígitos, como el mostrador: dejar entrar la coma o el punto
@@ -65,16 +69,16 @@ export function RegisterIncomeForm({ today, autoFocus }: {
           type="date"
           hint="El día en que entró la plata, no el día en que se carga."
         />
-        <TextField
-          label="Concepto"
-          field={field("concept")}
-          maxLength={200}
-          placeholder="Alquiler del salón"
-          options={INCOME_CONCEPT_SUGGESTIONS}
-          hint={INCOME_CONCEPT_HINT}
-        />
-        <TextField label="Nota (opcional)" field={field("note")} maxLength={200} />
       </div>
+      {/* El mismo campo, con los mismos atajos, que el panel de ingreso de la
+          bandeja: ver `income-concept-field.tsx`. */}
+      <IncomeConceptField
+        field={field("concept")}
+        onPick={(s) => setValue("concept", s)}
+        inputClassName="max-w-md"
+        placeholder="Alquiler del salón"
+      />
+      <TextField label="Nota (opcional)" field={field("note")} maxLength={200} className="max-w-md" />
       {/* Lo último que se lee antes de registrar, como en el mostrador: cuánto
           es y qué NO hace. Que no haya recibo es la mitad de esta pantalla. */}
       <p className="text-sm">
