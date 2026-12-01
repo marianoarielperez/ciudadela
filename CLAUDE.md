@@ -807,14 +807,13 @@ a la línea de base. El detalle está en `docs/07` y los informes en
 `.superpowers/sdd/simulacro/`. Sigue en pie el pendiente operativo de la 6A: correr
 `scripts/fix-withdrawal-reasons.ts` en el VPS.
 
-**Estado comprobado el 29/11/2026:** producción corre el commit `2809079`, desplegado
+**Estado comprobado el 30/11/2026:** producción corre el commit `1c4682f`, desplegado
 ese día con `deploy/scripts/deploy.sh` (runbook 4.1), con las 24 migraciones aplicadas.
 Todo lo que este apartado nombra está mergeado y desplegado, también lo que más abajo se
-describe por su rama de origen. La única excepción es el párrafo que sigue.
+describe por su rama de origen.
 
-**"¿Qué vas a cobrar?" en Efectivo está CERRADA y lista para unir, SIN unir ni
-desplegar** (30/11/2026, rama `claude/cash-chooser-57bf2c`; spec
-`2026-11-30-efectivo-que-vas-a-cobrar-design.md`). La pestaña Efectivo ya no abre en el
+**"¿Qué vas a cobrar?" en Efectivo está CERRADA, MERGEADA y DESPLEGADA** (30/11/2026,
+`1c4682f`; spec `2026-11-30-efectivo-que-vas-a-cobrar-design.md`). La pestaña Efectivo ya no abre en el
 buscador de socios: pregunta primero "De un socio" o "Ingreso no societario", con el mismo
 componente de tarjetas que la bandeja (`src/components/admin/path-choice.tsx`; los textos son
 otros, y la bandeja queda igual por fuera). La vista sale de una función pura (`cashDeskView`,
@@ -823,8 +822,7 @@ a la ficha corta. El ingreso no societario se carga ahí mismo, con el formulari
 ingresos, que pasó a llevar los siete botones rápidos de concepto
 (`src/components/admin/income-concept-field.tsx`, compartido con la bandeja). Es un rediseño
 de presentación: actions, núcleo, `src/lib/treasury`, `src/lib/mp` y `prisma` sin cambios.
-Sin migración. Falta el OK de Mariano para unir; al unir y desplegar, este párrafo se
-reescribe como los demás.
+Sin migración.
 
 **"¿De qué es este cobro?" en la bandeja está CERRADA, MERGEADA y DESPLEGADA**
 (29/11/2026, `2809079`; spec `2026-11-29-bandeja-de-que-es-design.md`). Al apretar "Resolver" en un cobro Pendiente, la
