@@ -96,6 +96,13 @@ sus propios mensajes ni su propio estado vacío**: usa estos componentes.
 - **Estado vacío**: `EmptyState` (`size="list"` reemplaza la tabla entera y ofrece la acción
   que lo resuelve; `size="card"` es una línea). **Nunca renderizar un `thead` sin filas.**
 - **Badges de estado**: `src/lib/admin/status-badges.ts`, no ternarios por pantalla.
+- **Paso previo "¿de qué es?"**: tarjetas grandes sin preselección y la línea "ya
+  elegido · Cambiar" salen de `src/components/admin/path-choice.tsx`
+  (`PathChoiceCard`, `PathChoiceCardDisabled`, `PathChosenLine`), con la salida en
+  `?es=` decidida por una función pura. Lo usan la bandeja Sin conciliar y Efectivo;
+  una pantalla nueva con esa pregunta lo reusa, no lo copia. Los botones rápidos de
+  concepto de un ingreso no societario son `IncomeConceptField`
+  (`src/components/admin/income-concept-field.tsx`).
 - **Pestañas de sección: solapa "Carpeta" desde `src/lib/ui/section-tabs.ts`**
   (02/09/2026). Tres niveles, cada uno con su forma: la nav del shell de `/mi` es
   subrayado desde `md` y **tira grande bajo `md`** (`mi-tabs.tsx`, NO usa
