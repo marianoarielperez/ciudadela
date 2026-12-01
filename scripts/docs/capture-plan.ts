@@ -241,9 +241,12 @@ export const CAPTURES: Capture[] = [
   { manual: "m1", file: "22-tesoreria-suscripciones", role: "admin", url: "/admin/tesoreria/suscripciones", fullPage: true },
   // Página entera: con los siete botones rápidos el formulario ya no entra en el
   // viewport. La columna "Registró" trae, en UNA fila, el nombre real de un
-  // operador (antes se evitaba sacando la foto del viewport, que ya no alcanza):
-  // el `prepare` lo reemplaza por el del usuario de prueba, sólo en el DOM y
-  // antes de la foto; nada se guarda.
+  // operador (antes se evitaba sacando la foto del viewport, que ya no alcanza),
+  // y el mismo nombre asoma en "Anulado el … por X" de las filas anuladas. El
+  // `prepare` los reemplaza por el del usuario de prueba, sólo en el DOM y antes
+  // de la foto; nada se guarda. Falla CERRADO, como 31b: si no encuentra la
+  // columna o la tabla, o si después de enmascarar queda algún nombre que no sea
+  // el de una cuenta de prueba, corta la corrida en vez de sacar la foto.
   {
     manual: "m1",
     file: "23-tesoreria-otros-ingresos",
@@ -251,12 +254,47 @@ export const CAPTURES: Capture[] = [
     url: "/admin/tesoreria/otros-ingresos",
     fullPage: true,
     prepare: async (page) => {
-      await page.evaluate(() => {
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-          if (n.nodeValue?.includes("Mariano Perez")) n.nodeValue = n.nodeValue.replaceAll("Mariano Perez", "Admin de Prueba");
+      const leftover = await page.evaluate((testName) => {
+        // La tabla se reconoce por su encabezado, no por ser la primera de la página.
+        const head = Array.from(document.querySelectorAll("th")).find((th) => th.textContent?.trim() === "Registró");
+        const table = head?.closest("table");
+        if (!head || !table) throw new Error('no encontré la tabla con la columna "Registró"');
+        const col = Array.from(head.parentElement?.children ?? []).indexOf(head);
+        if (col < 0) throw new Error('no encontré la posición de la columna "Registró"');
+        const rows = Array.from(table.querySelectorAll("tbody tr"));
+        if (rows.length === 0) throw new Error("la tabla de ingresos no tiene filas");
+        const voidNotes = Array.from(table.querySelectorAll("tbody span")).filter((el) =>
+          (el.textContent ?? "").startsWith("Anulado el"),
+        );
+
+        // Se enmascara: la celda entera por posición de columna, y el nombre de
+        // "Anulado el 12/04/2026 por X: motivo" (el motivo no se toca).
+        for (const row of rows) {
+          const cell = row.children[col];
+          if (!cell) throw new Error('una fila no tiene la celda de "Registró"');
+          cell.textContent = testName;
         }
-      });
+        for (const el of voidNotes) {
+          const m = /^(Anulado el \S+) por ([^:]+)([\s\S]*)$/.exec(el.textContent ?? "");
+          if (m) el.textContent = `${m[1]} por ${testName}${m[3]}`;
+        }
+
+        // Verificación aparte, leyendo lo que quedó a la vista: cualquier nombre
+        // que no sea el de la cuenta de prueba se devuelve para cortar la corrida.
+        const left: string[] = [];
+        for (const row of rows) {
+          const name = row.children[col]?.textContent?.trim() ?? "";
+          if (name !== testName) left.push(name);
+        }
+        for (const el of voidNotes) {
+          const m = /^Anulado el \S+ por ([^:]+)/.exec(el.textContent ?? "");
+          if (m && m[1].trim() !== testName) left.push(m[1].trim());
+        }
+        return left;
+      }, "Admin de Prueba");
+      if (leftover.length > 0) {
+        throw new Error(`quedó un nombre que no es de una cuenta de prueba en Otros ingresos: ${leftover.join(", ")}`);
+      }
     },
   },
   { manual: "m1", file: "24-tesoreria-exenciones", role: "admin", url: "/admin/tesoreria/exenciones", fullPage: true },

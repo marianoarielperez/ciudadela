@@ -808,9 +808,9 @@ describe por su rama de origen. La única excepción es el párrafo que sigue.
 **"¿Qué vas a cobrar?" en Efectivo está CERRADA y lista para unir, SIN unir ni
 desplegar** (30/11/2026, rama `claude/cash-chooser-57bf2c`; spec
 `2026-11-30-efectivo-que-vas-a-cobrar-design.md`). La pestaña Efectivo ya no abre en el
-buscador de socios: pregunta primero "De un socio" o "Ingreso no societario", con las mismas
-dos tarjetas de la bandeja (el componente compartido `src/components/admin/path-choice.tsx`,
-y la bandeja queda igual por fuera). La vista sale de una función pura (`cashDeskView`,
+buscador de socios: pregunta primero "De un socio" o "Ingreso no societario", con el mismo
+componente de tarjetas que la bandeja (`src/components/admin/path-choice.tsx`; los textos son
+otros, y la bandeja queda igual por fuera). La vista sale de una función pura (`cashDeskView`,
 `src/lib/admin/cash-desk.ts`) y la salida viaja en `?es=`; un `?socio=` sigue entrando directo
 a la ficha corta. El ingreso no societario se carga ahí mismo, con el formulario de Otros
 ingresos, que pasó a llevar los siete botones rápidos de concepto

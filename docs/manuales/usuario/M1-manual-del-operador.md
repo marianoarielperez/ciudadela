@@ -650,12 +650,21 @@ pantallas lo cargues.
 
 Pide el **Monto**, la **Fecha del ingreso** (el día en que entró la plata, no el día en que la
 cargás), el **Concepto** y una **Nota** opcional. Arriba del campo Concepto hay siete botones
-rápidos: Alquiler del salón, Alquiler de stand, Taller, evento o actividad, Rifa o bono
-contribución, Buffet o cantina, Donación y Subsidio. Un toque escribe ese texto en el campo; el
-campo sigue siendo de texto libre, así que podés corregirlo o escribir otro concepto.
+rápidos:
+
+- "Alquiler del salón"
+- "Alquiler de stand"
+- "Taller, evento o actividad"
+- "Rifa o bono contribución"
+- "Buffet o cantina"
+- "Donación"
+- "Subsidio"
+
+Un toque escribe ese texto en el campo; el campo sigue siendo de texto libre, así que podés
+corregirlo o escribir otro concepto.
 
 Al apretar **Registrar el ingreso**, la pantalla te lleva a Otros ingresos con el aviso "Ingreso
-registrado en el ejercicio 2026.": el ingreso queda en el ejercicio de la fecha que cargaste. No
+registrado en el ejercicio {año}.": el ingreso queda en el ejercicio de la fecha que cargaste. No
 emite recibo ni toca la cuenta de ningún socio. Si lo rechaza (por ejemplo, con una fecha
 futura) te dice el motivo y conserva lo que habías escrito.
 
